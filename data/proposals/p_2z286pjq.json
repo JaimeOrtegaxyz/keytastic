@@ -1,0 +1,151 @@
+{
+ "colors": [
+  {
+   "id": "k",
+   "name": "Charcoal",
+   "hex": "#2f3136",
+   "legend": "#7c8087",
+   "showLegend": true
+  },
+  {
+   "id": "s",
+   "name": "Silver Trim",
+   "hex": "#a3a8ae",
+   "legend": "#676c73",
+   "showLegend": true
+  },
+  {
+   "id": "c",
+   "name": "Cassette Ivory",
+   "hex": "#eee6cf",
+   "legend": "#8e8468",
+   "showLegend": true
+  },
+  {
+   "id": "r",
+   "name": "Record Red",
+   "hex": "#f2401f",
+   "legend": "#f2f0ea",
+   "showLegend": false
+  },
+  {
+   "id": "o",
+   "name": "Sunset Orange",
+   "hex": "#ff8a1f",
+   "legend": "#2b2b2b",
+   "showLegend": false
+  }
+ ],
+ "base": "k",
+ "assign": {
+  "1": "s",
+  "5": "s",
+  "6": "s",
+  "7": "r",
+  "8": "s",
+  "9": "s",
+  "esc": "s",
+  "grave": "s",
+  "bksp": "s",
+  "f1": "s",
+  "f2": "s",
+  "f3": "s",
+  "f4": "s",
+  "f5": "s",
+  "f6": "s",
+  "f7": "s",
+  "f8": "s",
+  "f9": "s",
+  "f10": "s",
+  "f11": "s",
+  "f12": "s",
+  "w": "s",
+  "e": "s",
+  "a": "s",
+  "d": "s",
+  "z": "s",
+  "x": "s",
+  "p": "s",
+  "lbracket": "s",
+  "l": "s",
+  "quote": "s",
+  "period": "s",
+  "slash": "s",
+  "g": "s",
+  "j": "s",
+  "space": "s",
+  "del": "s",
+  "home": "s",
+  "pause": "s",
+  "np7": "s",
+  "np8": "s",
+  "np9": "s",
+  "np4": "s",
+  "np6": "s",
+  "np1": "s",
+  "np2": "s",
+  "np3": "s",
+  "t": "c",
+  "y": "c",
+  "u": "c",
+  "i": "c",
+  "v": "c",
+  "b": "c",
+  "n": "c",
+  "m": "c",
+  "s": "r",
+  "semicolon": "r",
+  "np5": "r"
+ },
+ "addons": [
+  {
+   "id": "a_24dlqpvw",
+   "name": "FM Dial",
+   "note": "an ivory tuner scale over the right speaker with a red needle in the middle",
+   "enabled": false,
+   "overrides": {
+    "0": "c",
+    "equal": "c",
+    "minus": "r"
+   }
+  },
+  {
+   "id": "a_82sbxw6i",
+   "name": "Mixtape",
+   "note": "swaps the top of the cassette for an orange hand-labelled mixtape",
+   "enabled": true,
+   "overrides": {
+    "t": "o",
+    "y": "o",
+    "u": "o",
+    "i": "o"
+   }
+  },
+  {
+   "id": "a_ceffudr7",
+   "name": "Sunset Cones",
+   "note": "orange speaker dust caps and record button instead of red",
+   "enabled": false,
+   "overrides": {
+    "7": "o",
+    "s": "o",
+    "semicolon": "o",
+    "np5": "o"
+   }
+  }
+ ],
+ "caseColor": "#232528",
+ "id": "p_2z286pjq",
+ "name": "Side A",
+ "concept": "A front-on 80s boombox: two silver hexagonal speaker rings with red dust caps on S and ; (rings W/E, A/D, Z/X and P/[, L/', ./) floating on a charcoal body, an ivory cassette between them (T-Y-U-I and V-B-N-M bars, silver reel hubs on G and J, dark window on H), a centred strip of silver transport buttons on 5-9 with a red record key on 7, silver handle posts on Esc/`/1 and Backspace, a chrome spacebar trim bar, and charcoal wide modifiers as the body corners; the F row adds the carry handle, the nav cluster a diagonal antenna (Del-Home-Pause) and the numpad a satellite woofer.",
+ "createdAt": "2026-11-18T21:29:58.787Z",
+ "updatedAt": "2026-11-19T00:35:39.958Z",
+ "source": {
+  "kind": "daily",
+  "prompt": "Boombox. A front-on 80s portable stereo: two big round speaker cones, one on each half of the alphas, with a small cassette window and tape reels in the centre and the number row as a strip of buttons and a tuner dial. Palette of charcoal body, silver-grey trim, and a single hot red or orange accent for the speaker centres and the record button. The spacebar is the chrome cassette door or bottom trim bar, and the wide modifiers form the chunky body corners and the handle ends on the top row."
+ },
+ "starred": false,
+ "seen": true,
+ "focus": "tkl",
+ "snapshots": []
+}
