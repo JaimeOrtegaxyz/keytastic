@@ -1,0 +1,8 @@
+node_modules
+dist
+data/uploads
+data/tmp
+data/trash
+data/logs
+.DS_Store
+data/daily-state.json
