@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { KEYS } from '../shared/keys.ts'
 import polygonClipping from 'polygon-clipping'
 import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
@@ -600,17 +601,102 @@ function disposeBoard(g: THREE.Group) {
   })
 }
 
+// ---------- focus ----------
+// An optional shallow depth of field. A point on the keyboard is in focus and the picture softens away from it, by
+// how much nearer or farther things are than that point. Depth is not read from the scene: every pixel is taken to
+// lie on the keyboard's own plane, which is all it needs (caps are half a unit tall, the camera thirty away) and keeps
+// the scene's antialiasing. The scene is drawn into a buffer, blurred in two passes (a wide ring of taps, then a
+// narrow one that fills the gaps between them), and only then tone mapped, so highlights spread like light does.
+const FOCUS_Y = 0.5 // the plane of the cap tops, local to the board
+const FOCUS_REACH = 4 // how far past the keys the focus point can be dragged
+const FOCUS_MAX = 0.035 // the widest blur, as a share of the view's height
+const FOCUS_TAPS = 36
+// How far from the focus point's distance things stay sharp, as a share of that distance: about a row and a half of keys
+// either way from the usual camera. Without it only a hairline is ever in focus and the whole board reads as soft.
+const FOCUS_ZONE = 0.025
+/** Slider position (0 to 100) to the blur a point infinitely far behind the focus gets, as a share of the view's height. */
+const focusPower = (blur: number) => 0.26 * (blur / 100) ** 1.5
+
+function focusMaterial(last: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    defines: { TAPS: FOCUS_TAPS, ...(last ? { LAST: 1 } : {}) },
+    uniforms: {
+      tMap: { value: null },
+      uInv: { value: new THREE.Matrix4() }, // clip space to world
+      uCam: { value: new THREE.Vector3() },
+      uFwd: { value: new THREE.Vector3() },
+      uFocus: { value: new THREE.Vector3() },
+      uNormal: { value: new THREE.Vector3() },
+      uPower: { value: 0 },
+      uAspect: { value: 1 },
+      uHeight: { value: 1 }, // of the buffer, in pixels
+      uShare: { value: last ? 0.28 : 1 }, // this pass's part of the radius
+      uTurn: { value: last ? 1.1 : 0 },
+      uBackdrop: { value: new THREE.Color() },
+    },
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tMap;
+      uniform mat4 uInv;
+      uniform vec3 uCam, uFwd, uFocus, uNormal, uBackdrop;
+      uniform float uPower, uAspect, uHeight, uShare, uTurn;
+      varying vec2 vUv;
+      // the blur radius at a point of the picture, as a share of its height
+      float radius(vec2 uv) {
+        vec4 back = uInv * vec4(uv * 2.0 - 1.0, 1.0, 1.0); // where this pixel's ray leaves the view
+        vec3 dir = normalize(back.xyz / back.w - uCam);
+        float down = dot(dir, uNormal);
+        float t = dot(uFocus - uCam, uNormal) / down;
+        // a ray that never meets the keyboard's plane is looking at the far distance
+        float z = (down < -1e-4 && t > 0.0) ? t * dot(dir, uFwd) : 1e6;
+        float zf = dot(uFocus - uCam, uFwd);
+        return min(${FOCUS_MAX.toFixed(4)}, uPower * max(0.0, abs(1.0 - zf / max(z, 1e-3)) - ${FOCUS_ZONE.toFixed(4)})) * uShare;
+      }
+      void main() {
+        float r = radius(vUv);
+        vec4 sum = texture2D(tMap, vUv);
+        float n = 1.0;
+        if (r * uHeight > 0.5) {
+          for (int i = 0; i < TAPS; i++) {
+            float a = float(i) * 2.39996323 + uTurn; // the golden angle: an even spiral over the disc
+            vec2 off = vec2(cos(a), sin(a)) * r * sqrt((float(i) + 0.5) / float(TAPS));
+            sum += texture2D(tMap, vUv + vec2(off.x / uAspect, off.y));
+            n += 1.0;
+          }
+        }
+        vec4 c = sum / n;
+        #ifdef LAST
+          // The buffer holds the scene over nothing (alpha 0 where only the backdrop shows). The scene is tone mapped,
+          // the backdrop is not, exactly as when the scene is drawn straight to the screen.
+          vec3 lit = c.a > 1e-4 ? c.rgb / c.a : vec3(0.0);
+          #if defined( TONE_MAPPING )
+            lit = toneMapping(lit);
+          #endif
+          gl_FragColor = vec4(lit * c.a + uBackdrop * (1.0 - c.a), 1.0);
+          #include <colorspace_fragment>
+        #else
+          gl_FragColor = c;
+        #endif
+      }`,
+  })
+}
+
 /** The long edge of a saved 3D shot, in pixels. The view on screen is drawn at a fraction of this. */
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+  const blurNow = useRef(blur) // 0 is off
   const ready = useRef(onReady)
   ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean } | null>(null)
 
   useEffect(() => {
     const el = host.current!
@@ -649,22 +735,122 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
     contact.position.y = FLOOR_Y + 0.002
     contact.renderOrder = 1
     scene.add(contact)
-    ctx.current = { renderer, scene, camera, controls, light, ground, contact }
+    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true }
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
       if (!w || !h) return
       renderer.setSize(w, h)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      if (ctx.current) ctx.current.stale = true
     }
     const ro = new ResizeObserver(resize)
     ro.observe(el)
     resize()
+    // ---- focus: its buffers, its two passes, and the ring that marks and moves the focus point ----
+    let sharp: THREE.WebGLRenderTarget | null = null // the scene as drawn
+    let soft: THREE.WebGLRenderTarget | null = null // after the wide pass
+    const wide = new FullScreenQuad(focusMaterial(false))
+    const fine = new FullScreenQuad(focusMaterial(true))
+    const size = new THREE.Vector2(), clear = new THREE.Color(), up = new THREE.Vector3(), at = new THREE.Vector3(), pv = new THREE.Matrix4()
+    const focusPoint = () => ctx.current!.board!.localToWorld(at.set(ctx.current!.focus.x, FOCUS_Y, ctx.current!.focus.z))
+    /** Draws a frame to the canvas at whatever size its drawing buffer has: the scene as it is, or through the focus passes. */
+    const draw = () => {
+      const c = ctx.current
+      if (!blurNow.current || !c?.board) {
+        renderer.setRenderTarget(null)
+        renderer.render(scene, camera)
+        return
+      }
+      renderer.getDrawingBufferSize(size)
+      // a saved shot is several times the screen's size: fewer samples there keep the buffers within reach
+      const samples = size.x * size.y > 9e6 ? 2 : 4
+      if (!sharp || sharp.width !== size.x || sharp.height !== size.y || sharp.samples !== samples) {
+        sharp?.dispose()
+        soft?.dispose()
+        sharp = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples })
+        soft = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false })
+      }
+      camera.updateMatrixWorld()
+      c.board.updateMatrixWorld()
+      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
+      for (const q of [wide, fine]) {
+        const u = (q.material as THREE.ShaderMaterial).uniforms
+        u.uInv.value.copy(pv)
+        camera.getWorldPosition(u.uCam.value)
+        camera.getWorldDirection(u.uFwd.value)
+        u.uFocus.value.copy(focusPoint())
+        u.uNormal.value.copy(up.set(0, 1, 0).transformDirection(c.board.matrixWorld))
+        u.uPower.value = focusPower(blurNow.current)
+        u.uAspect.value = size.x / size.y
+        u.uHeight.value = size.y
+        if (scene.background instanceof THREE.Color) u.uBackdrop.value.copy(scene.background)
+      }
+      // the scene over nothing, so the last pass can tell it from the backdrop
+      const backdrop = scene.background
+      const alpha = renderer.getClearAlpha()
+      renderer.getClearColor(clear)
+      scene.background = null
+      renderer.setClearColor(0x000000, 0)
+      renderer.setRenderTarget(sharp)
+      renderer.render(scene, camera)
+      scene.background = backdrop
+      renderer.setClearColor(clear, alpha)
+      ;(wide.material as THREE.ShaderMaterial).uniforms.tMap.value = sharp.texture
+      renderer.setRenderTarget(soft)
+      wide.render(renderer)
+      ;(fine.material as THREE.ShaderMaterial).uniforms.tMap.value = soft!.texture
+      renderer.setRenderTarget(null)
+      fine.render(renderer)
+    }
+    // The ring sits on the page over the canvas, so it is never in a saved shot. Dragging it slides the focus point
+    // over the keyboard's plane, and it stays where it was put on the keyboard as the camera moves.
+    const dot = document.createElement('div')
+    dot.className = 'focus-dot'
+    dot.title = 'Drag to move the focus'
+    dot.hidden = true
+    el.appendChild(dot)
+    const ray = new THREE.Raycaster(), plane = new THREE.Plane(), hit = new THREE.Vector3(), ndc = new THREE.Vector2()
+    const drag = (e: PointerEvent) => {
+      const c = ctx.current
+      if (!c?.board || !dot.hasPointerCapture(e.pointerId)) return
+      const r = renderer.domElement.getBoundingClientRect()
+      ray.setFromCamera(ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
+      plane.setFromNormalAndCoplanarPoint(up.set(0, 1, 0).transformDirection(c.board.matrixWorld), focusPoint())
+      if (!ray.ray.intersectPlane(plane, hit)) return
+      c.board.worldToLocal(hit)
+      const [W, D] = c.board.userData.size as [number, number]
+      c.focus = { x: THREE.MathUtils.clamp(hit.x, -FOCUS_REACH, W + FOCUS_REACH), z: THREE.MathUtils.clamp(hit.z, -FOCUS_REACH, D + FOCUS_REACH) }
+      c.stale = true
+    }
+    dot.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      dot.setPointerCapture(e.pointerId)
+    })
+    dot.addEventListener('pointermove', drag)
+    const placeDot = () => {
+      const c = ctx.current
+      const on = !!blurNow.current && !!c?.board
+      if (on) {
+        at.copy(focusPoint()).project(camera)
+        dot.style.transform = `translate(${((at.x + 1) / 2) * el.clientWidth}px, ${((1 - at.y) / 2) * el.clientHeight}px)`
+      }
+      dot.hidden = !on || at.z > 1
+    }
+
     let raf = 0
     let drawn = false
+    let frame = 0
     const loop = () => {
-      controls.update()
-      renderer.render(scene, camera)
+      const moved = controls.update()
+      const c = ctx.current
+      // The focus passes cost many times a plain frame, so with focus on a frame is drawn only when something changed
+      // (and now and then regardless, in case a change was missed). Without it every frame is drawn, as before.
+      if (!blurNow.current || moved || c?.stale || frame++ % 30 === 0 || !drawn) {
+        draw()
+        if (c) c.stale = false
+      }
+      placeDot()
       // The first frame with the board in it is the slow one (shaders, the shadow map). Only now is there a picture
       // to show, so the editor is told and can fade the scene in.
       if (!drawn && ctx.current?.board) {
@@ -690,10 +876,10 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
           ratio = Math.max(live, gl.drawingBufferWidth / w)
           renderer.setPixelRatio(ratio)
         }
-        renderer.render(scene, camera)
+        draw()
         const shot = new Promise<Blob | null>((done) => renderer.domElement.toBlob(done, 'image/png')) // the pixels are copied here, encoded later
         renderer.setPixelRatio(live)
-        renderer.render(scene, camera)
+        draw()
         return shot
       }
     }
@@ -702,6 +888,13 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
       cancelAnimationFrame(raf)
       ro.disconnect()
       controls.dispose()
+      sharp?.dispose()
+      soft?.dispose()
+      for (const q of [wide, fine]) {
+        q.material.dispose()
+        q.dispose()
+      }
+      dot.remove()
       if (ctx.current?.board) disposeBoard(ctx.current.board)
       env.dispose()
       renderer.dispose()
@@ -723,6 +916,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
     // re-frame the camera only when the layout changes, so orbiting survives edits
     if (c.framed !== layoutId) {
       c.framed = layoutId
+      c.focus = { x: W / 2, z: D / 2 }
       const target = new THREE.Vector3(W / 2, 0.2, D / 2)
       const dist = Math.max(W * 1.55, D * 3.2) + 6
       c.controls.target.copy(target)
@@ -738,6 +932,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
     c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
     c.contact.position.x = W / 2
     c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
+    c.stale = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends])
 
@@ -748,11 +943,19 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, o
     c.scene.background = new THREE.Color(backdrop)
     c.scene.fog = new THREE.Fog(backdrop, 90, 260)
     ;(c.ground.material as THREE.MeshStandardMaterial).color.set(backdrop)
+    c.stale = true
   }, [backdrop])
 
   useEffect(() => {
-    if (ctx.current) ctx.current.renderer.toneMappingExposure = lightUniform(light)
+    if (!ctx.current) return
+    ctx.current.renderer.toneMappingExposure = lightUniform(light)
+    ctx.current.stale = true
   }, [light])
+
+  useEffect(() => {
+    blurNow.current = blur
+    if (ctx.current) ctx.current.stale = true
+  }, [blur])
 
   return <div className="board3d" ref={host} />
 }

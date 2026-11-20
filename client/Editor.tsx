@@ -68,6 +68,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [ready3d, setReady3d] = useState(false) // the 3D scene has drawn its first frame
   const swap = useRef(0)
   const [legends, setLegends] = useState(true)
+  const [focus, setFocus] = useState(false) // the 3D view's shallow focus: off unless asked for
+  const [blur, setBlur] = useState(50) // how soft it gets away from the focus point, 5 to 100
   const [mirror, setMirror] = useState(false)
   // 0 to 100: exposure up to the middle, then a fill that lifts the darks and leaves the whites alone (see Board3D)
   const [light, setLight] = useState(() => {
@@ -613,7 +615,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
@@ -657,10 +659,21 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                     <button disabled={!redo.current.length} data-tip="Redo · ⇧⌘Z" aria-label="Redo" onClick={() => step(redo.current, undo.current)}><Icon name="redo" /></button>
                   </div>
                 ) : view === '3d' ? (
-                  <div className="light" title="Scene brightness">
-                    Light
-                    <BarSlider label="Scene brightness" value={light} min={0} max={100} step={5} bars={21} onChange={setLight} format={(v) => `${Math.round(v)}%`} />
-                    <Roll className="light-n" value={Math.round(light)} />
+                  <div className="scene-tools">
+                    <div className="light" title="Scene brightness">
+                      Light
+                      <BarSlider label="Scene brightness" value={light} min={0} max={100} step={5} bars={21} onChange={setLight} format={(v) => `${Math.round(v)}%`} />
+                      <Roll className="light-n" value={Math.round(light)} />
+                    </div>
+                    {/* a shallow focus for shots: off by default. On, a ring on the board marks the point in focus and can be dragged */}
+                    <button className={`toggle ${focus ? 'on' : ''}`} data-tip="Soften the picture away from a focus point" aria-pressed={focus} onClick={() => setFocus(!focus)}>Focus</button>
+                    {focus && (
+                      <div className="light" title="How soft it gets away from the focus point">
+                        Blur
+                        <BarSlider label="Blur away from the focus point" value={blur} min={5} max={100} step={5} bars={15} onChange={setBlur} format={(v) => `${Math.round(v)}%`} />
+                        <Roll className="light-n" value={Math.round(blur)} />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <span />
@@ -669,7 +682,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               </div>
               <p className="hint">
                 {view === '3d' ? (
-                  <>Drag to orbit · scroll to zoom · right-drag to pan</>
+                  <>Drag to orbit · scroll to zoom · right-drag to pan{focus ? ' · drag the ring to move the focus' : ''}</>
                 ) : view === 'all' ? (
                   <>One kit on all {LAYOUTS.length} layouts, drawn at the same scale. Click one to open it.</>
                 ) : hoverDef && hover ? (

@@ -408,7 +408,7 @@ details[open] > summary[data-tip]::after { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .stage-3d { transition: opacity 0.36s ease-in-out; }
   .stage-mid > .board-wrap, .stage-mid > .all { animation: view-in 0.5s var(--arrive) backwards; }
-  .stage-tools > .dock, .stage-tools > .light { animation: fade-in 0.4s ease-out backwards; }
+  .stage-tools > .dock, .stage-tools > .scene-tools, .scene-tools > .light + .toggle + .light { animation: fade-in 0.4s ease-out backwards; }
 }
 @keyframes view-in { from { opacity: 0; transform: scale(0.985); } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -477,6 +477,12 @@ details[open] > summary[data-tip]::after { display: none; }
 .dock [data-tip]:hover::after { transition-delay: 0s; }
 .light { display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px 0 16px; border-radius: 99px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 13px; font-weight: 700; }
 .light-n { min-width: 2.1em; justify-content: flex-end; font-size: 12px; }
+.scene-tools { display: flex; align-items: center; gap: 8px; }
+/* the point in focus, when the 3D view's focus is on: a ring on the page over the scene (so never in a saved shot) that
+   is dragged across the keyboard. White with a dark hairline either side, to read on any backdrop */
+.focus-dot { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.4), inset 0 0 0 1px rgba(10, 12, 16, 0.4); cursor: grab; touch-action: none; }
+.focus-dot:active { cursor: grabbing; }
+.focus-dot[hidden] { display: none; }
 .hint { margin: 0; min-height: 18px; text-align: center; font-size: 12.5px; font-weight: 500; line-height: 18px; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hint b { font-weight: 700; }
 
