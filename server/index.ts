@@ -14,11 +14,12 @@ const app = express()
 app.use(express.json({ limit: '8mb' }))
 
 // ---- jobs: long-running Claude work, polled by the UI ----
-type Job = { id: string; kind: 'generate' | 'refine' | 'daily'; title: string; status: 'running' | 'done' | 'error'; log: string[]; startedAt: string; endedAt?: string; proposalIds: string[]; error?: string }
+type Job = { id: string; kind: 'generate' | 'refine' | 'daily'; title: string; status: 'running' | 'done' | 'error'; log: string[]; startedAt: string; endedAt?: string; proposalIds: string[]; error?: string; expect?: number }
 const jobs: Job[] = []
 
-function startJob(kind: Job['kind'], title: string, work: (log: (l: string) => void) => Promise<Proposal[]>): Job {
-  const job: Job = { id: uid('j_'), kind, title, status: 'running', log: [], startedAt: new Date().toISOString(), proposalIds: [] }
+/** `expect`: how many proposals the job will make, so the gallery can hold a place for each. */
+function startJob(kind: Job['kind'], title: string, work: (log: (l: string) => void) => Promise<Proposal[]>, expect?: number): Job {
+  const job: Job = { id: uid('j_'), kind, title, status: 'running', log: [], startedAt: new Date().toISOString(), proposalIds: [], expect }
   jobs.unshift(job)
   jobs.length = Math.min(jobs.length, 30)
   work((l) => job.log.push(l))
@@ -79,8 +80,11 @@ app.post('/api/generate', (req, res) => {
   if (!String(prompt).trim() && !image) return res.status(400).json({ error: 'give a prompt or an image' })
   const file = image ? path.join(DIRS.uploads, path.basename(String(image))) : null
   if (file && !fs.existsSync(file)) return res.status(400).json({ error: 'image not found' })
-  const job = startJob('generate', String(prompt).trim().slice(0, 60) || 'From image', (log) =>
-    generate({ subject: String(prompt).trim(), images: file ? [file] : [], variants, focus, source: { kind: file ? 'image' : 'prompt', prompt: String(prompt).trim() || undefined, image: file ? `/uploads/${path.basename(file)}` : undefined } }, log),
+  const job = startJob(
+    'generate',
+    String(prompt).trim().slice(0, 60) || 'From image',
+    (log) => generate({ subject: String(prompt).trim(), images: file ? [file] : [], variants, focus, source: { kind: file ? 'image' : 'prompt', prompt: String(prompt).trim() || undefined, image: file ? `/uploads/${path.basename(file)}` : undefined } }, log),
+    Math.max(1, Math.min(4, Number(variants) || 3)),
   )
   res.json(job)
 })
@@ -112,7 +116,7 @@ app.put('/api/settings', (req, res) => {
 app.post('/api/daily/run', (_req, res) => {
   if (jobs.some((j) => j.kind === 'daily' && j.status === 'running')) return res.status(409).json({ error: 'a daily run is already in progress' })
   const flog = fileLog(`daily-${new Date().toLocaleDateString('en-CA')}.log`)
-  res.json(startJob('daily', 'Daily scout (manual run)', (log) => runDaily((l) => (log(l), flog(l)), { force: true })))
+  res.json(startJob('daily', 'Daily scout (manual run)', (log) => runDaily((l) => (log(l), flog(l)), { force: true }), getSettings().daily.count))
 })
 
 // ---- client ----
