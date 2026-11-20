@@ -327,6 +327,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const origin = p.source.kind === 'daily' ? 'from the daily scout' : p.source.image ? 'from a picture' : p.source.kind === 'prompt' ? 'from a prompt' : ''
   // long names step down in size instead of running into the actions
   const fit = Math.min(1, 13 / Math.max(1, p.name.length))
+  // the export menu, in two parts: the picture of the view on screen, then the rest
+  const flatOne = { label: `Flat, ${layout.name}`, kind: 'PNG', run: exportPng }
+  const flatAll = { label: `Flat, all ${LAYOUTS.length} layouts`, kind: 'PNG', run: exportSheet }
+  const exportsHere = view === '3d' ? [{ label: '3D shot, as framed', kind: 'PNG', run: export3d }] : view === 'all' ? [flatAll] : [flatOne]
+  const exportsElse = [...[flatOne, flatAll].filter((x) => !exportsHere.includes(x)), { label: 'Kit data', kind: 'JSON', run: exportJson }]
   const exportAs = (fn: () => void) => () => {
     if (menuRef.current) menuRef.current.open = false
     fn()
@@ -475,11 +480,20 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 <button className="circle dashed tip-down" data-tip="Duplicate" aria-label="Duplicate" onClick={duplicate}><Icon name="copy" /></button>
                 <details className="menu" ref={menuRef}>
                   <summary className="circle dashed tip-down" data-tip="Export" aria-label="Export"><Icon name="download" /></summary>
+                  {/* what is on screen comes first and is named for what it is; everything else says "flat" out loud */}
                   <div>
-                    <button onClick={exportAs(exportPng)}>PNG, this layout</button>
-                    <button onClick={exportAs(exportSheet)}>PNG, all layouts</button>
-                    {view === '3d' && <button onClick={exportAs(export3d)}>PNG, 3D shot</button>}
-                    <button onClick={exportAs(exportJson)}>JSON</button>
+                    <small>This view</small>
+                    {exportsHere.map((x, k) => (
+                      <button key={x.label} style={{ '--k': k } as React.CSSProperties} onClick={exportAs(x.run)}>
+                        {x.label} <i>{x.kind}</i>
+                      </button>
+                    ))}
+                    <small>Also</small>
+                    {exportsElse.map((x, k) => (
+                      <button key={x.label} style={{ '--k': exportsHere.length + k } as React.CSSProperties} onClick={exportAs(x.run)}>
+                        {x.label} <i>{x.kind}</i>
+                      </button>
+                    ))}
                   </div>
                 </details>
                 <Confirm className="tip-down" label="Delete" question="Delete it?" onConfirm={remove} />
