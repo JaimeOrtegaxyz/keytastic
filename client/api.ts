@@ -10,6 +10,7 @@ export type Job = {
   endedAt?: string
   proposalIds: string[]
   error?: string
+  expect?: number // how many proposals the job will make, when the server knows
 }
 
 export type Settings = {
@@ -35,8 +36,8 @@ export const api = {
   create: (body: { name?: string; duplicateOf?: string } = {}) => j<Proposal>('/api/proposals', json('POST', body)),
   remove: (id: string) => j<{ ok: boolean }>(`/api/proposals/${id}`, { method: 'DELETE' }),
   jobs: () => j<Job[]>('/api/jobs'),
-  generate: (body: { prompt: string; image?: string; variants: number; focus: string }) => j<Job>('/api/generate', json('POST', body)),
-  refine: (id: string, instruction: string) => j<Job>(`/api/proposals/${id}/refine`, json('POST', { instruction })),
+  generate: (body: { prompt: string; image?: string; variants: number }) => j<Job>('/api/generate', json('POST', body)),
+  refine: (id: string, instruction: string, layout?: string) => j<Job>(`/api/proposals/${id}/refine`, json('POST', { instruction, layout })),
   upload: (file: Blob) => j<{ name: string; url: string }>('/api/upload', { method: 'POST', headers: { 'Content-Type': file.type || 'image/png' }, body: file }),
   settings: () => j<Settings>('/api/settings'),
   saveSettings: (s: Partial<Settings>) => j<Settings>('/api/settings', json('PUT', s)),

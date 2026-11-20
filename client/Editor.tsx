@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { KEYS } from '../shared/keys.ts'
-import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID, LAYOUT_GROUPS } from '../shared/layouts.ts'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { KEYS, inheritChain } from '../shared/keys.ts'
+import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
 import { kitState, layoutStats, resolveColorId, uid, type KitState, type Proposal } from '../shared/model.ts'
-import { renderSVG, renderSheet } from '../shared/svg.ts'
+import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
 import { Board3D } from './Board3D.tsx'
+import { BarSlider, Confirm, Field, LayoutDial, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
 type Tool = 'paint' | 'erase' | 'pick'
@@ -31,12 +32,21 @@ async function svgToPng(svg: string, scale = 2): Promise<Blob> {
   return new Promise((res) => c.toBlob((b) => res(b!), 'image/png'))
 }
 
+const VIEWS: View[] = ['flat', '3d', 'all']
+const TOOLS: [Tool, string][] = [
+  ['paint', 'Paint · B'],
+  ['erase', 'Erase · E or Shift-click'],
+  ['pick', 'Pick a color · I or Alt-click'],
+]
+/** The contact sheet draws every layout at one scale: a TKL fills its cell. The drawn case is 0.84u wider than the keys. */
+const SHEET_REF = 18.25 + 0.84
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'keypix'
 
-export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]; onJob: () => void; onChanged: () => void }) {
+export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; number?: number; jobs: Job[]; onJob: () => void; onChanged: () => void }) {
   const [p, setP] = useState<Proposal | null>(null)
   const [missing, setMissing] = useState(false)
-  const [layoutId, setLayoutId] = useState(() => localStorage.getItem('kp.layout') || 'tkl')
+  const [layoutId, setLayoutId] = useLayoutId()
   const [view, setView] = useState<View>('flat')
   const [legends, setLegends] = useState(true)
   const [mirror, setMirror] = useState(false)
@@ -49,14 +59,19 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
   const [instruction, setInstruction] = useState('')
   const [refineJob, setRefineJob] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
+  const [lit, setLit] = useState<string | null>(null) // the colour band under the pointer: the board shows only its caps
+  const [naming, setNaming] = useState<string | null>(null) // the name being typed for a new version
+  const [fresh, setFresh] = useState(false) // a refined design has just arrived: its caps fill in
+  const dock = useProximity<HTMLDivElement>('button', 76)
+  const [editingConcept, setEditingConcept] = useState(false)
+  const conceptRef = useRef<HTMLTextAreaElement>(null)
+  const menuRef = useRef<HTMLDetailsElement>(null)
   const cur = useRef<Proposal | null>(null)
   const undo = useRef<string[]>([])
   const redo = useRef<string[]>([])
   const lastEdit = useRef({ kind: '', at: 0 })
   const stroke = useRef(0)
   const saveTimer = useRef(0)
-
-  useEffect(() => localStorage.setItem('kp.layout', layoutId), [layoutId])
 
   const load = useCallback(async () => {
     try {
@@ -169,12 +184,33 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
       setRefineJob(null)
       if (job.status === 'done') {
         setInstruction('')
-        load()
+        // the class is on before the new drawing lands, so its caps start empty and fill in
+        setFresh(true)
+        load().finally(() => setTimeout(() => setFresh(false), 1800))
       }
     }
   }, [jobs, refineJob, load])
 
   const stats = useMemo(() => (p ? layoutStats(p, layoutId) : null), [p, layoutId])
+
+  // the concept opens to its full length while it is being edited
+  const conceptText = p?.concept ?? ''
+  useLayoutEffect(() => {
+    const el = conceptRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [editingConcept, conceptText])
+
+  // the export menu closes on a click anywhere else
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      const m = menuRef.current
+      if (m?.open && !m.contains(e.target as Node)) m.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [])
 
   if (missing) return <main className="empty">This proposal no longer exists. <a href="#/">Back to the gallery</a></main>
   if (!p) return <main className="empty">Loading…</main>
@@ -185,13 +221,25 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
 
   const onStroke = (keyId: string, e: React.PointerEvent, first: boolean) => {
     const mode: Tool = e.altKey ? 'pick' : e.shiftKey ? 'erase' : tool
-    if (mode === 'pick') return setBrush(resolveColorId(p, keyId))
+    if (mode === 'pick') {
+      setBrush(resolveColorId(p, keyId))
+      if (tool === 'pick') setTool('paint') // the eyedropper is one shot: pick a color, then paint with it
+      return
+    }
     if (first) stroke.current++
     const twin = mirror ? layout.mirror[keyId] : undefined
     apply(`stroke${stroke.current}`, (d) => {
       const addon = d.addons.find((a) => a.id === target)
       const map = addon ? addon.overrides : d.assign
-      for (const id of twin ? [keyId, twin] : [keyId]) {
+      const touched = twin ? [keyId, twin] : [keyId]
+      // A cap that follows another one usually replaces it, but a few sit beside it on the same board
+      // (F13 next to F12, Alice's second B). Those keep the color they show: a stroke only changes the keys it crosses.
+      const shownAs = (id: string) => resolveColorId(d, id, !!addon)
+      const beside = layout.keys
+        .map((k) => k.id)
+        .filter((id) => !touched.includes(id) && inheritChain(id).slice(1).some((parent) => touched.includes(parent)))
+        .map((id) => [id, shownAs(id)] as const)
+      for (const id of touched) {
         if (mode === 'erase') delete map[id]
         else {
           map[id] = brush
@@ -199,6 +247,7 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
           if (!addon && brush === d.base && !KEYS[id].inherits) delete map[id]
         }
       }
+      for (const [id, color] of beside) if (shownAs(id) !== color) map[id] = color
     })
   }
 
@@ -228,7 +277,6 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
     location.hash = `#/p/${copy.id}`
   }
   const remove = async () => {
-    if (!confirm(`Delete "${p.name}"? It moves to data/trash.`)) return
     clearTimeout(saveTimer.current)
     saveTimer.current = 0
     cur.current = null
@@ -239,10 +287,12 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
   const runRefine = async () => {
     if (!instruction.trim() || refining) return
     await flush()
-    const job = await api.refine(p.id, instruction.trim())
+    // the layout on screen joins the render Claude reviews, so "move the nose" is judged where you are looking
+    const job = await api.refine(p.id, instruction.trim(), layout.id)
     setRefineJob(job.id)
     onJob()
   }
+
 
   const hoverDef = hover ? KEYS[hover] : null
   const backdrop = posterColor(p)
@@ -255,131 +305,133 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
     setBrush(cid)
     if (tool === 'erase') setTool('paint')
   }
+  const litHex = lit ? p.colors.find((c) => c.id === lit)?.hex : undefined
+  const saveVersion = () => {
+    const name = naming?.trim()
+    if (name) apply('snap', (d) => d.snapshots.unshift({ id: uid('s_'), name, at: new Date().toISOString(), state: kitState(d) }), false)
+    setNaming(null)
+  }
+  // the drawing carries a margin for the case's shadow; the board is sized by the case itself, so its edges meet the poster's margins
+  const boardSize = svgSize(layout.id, { unit: 60, quality: 'full', room: true })
+  const caseSize = svgSize(layout.id, { unit: 60 })
+  const brushName = p.colors.find((c) => c.id === brush)?.name ?? 'a color'
+  const targetName = target === 'base' ? 'the base kit' : `“${p.addons.find((a) => a.id === target)?.name ?? ''}”`
+  const origin = p.source.kind === 'daily' ? 'from the daily scout' : p.source.image ? 'from a picture' : p.source.kind === 'prompt' ? 'from a prompt' : ''
+  // long names step down in size instead of running into the actions
+  const fit = Math.min(1, 13 / Math.max(1, p.name.length))
+  const exportAs = (fn: () => void) => () => {
+    if (menuRef.current) menuRef.current.open = false
+    fn()
+  }
 
   return (
     <main className="editor">
-      <div className="ed-head">
-        <a className="circle dashed" href="#/" title="Back to the gallery" onClick={() => flush().then(onChanged)}><Icon name="left" /></a>
-        <div className="ed-title">
-          <input className="name" value={p.name} placeholder="Untitled" onChange={(e) => apply('name', (d) => (d.name = e.target.value), false)} />
-          <input className="concept" value={p.concept} placeholder="What it depicts, and how the keys make it read" onChange={(e) => apply('concept', (d) => (d.concept = e.target.value), false)} />
-        </div>
-        <span className="save-state">{saved ? 'Saved' : 'Saving…'}</span>
-        <button className={`circle ${p.starred ? 'solid' : 'dashed'}`} onClick={() => apply('star', (d) => (d.starred = !d.starred), false)} title={p.starred ? 'Unstar' : 'Star'}><Icon name="star" fill={p.starred} /></button>
-        <button className="circle dashed" onClick={duplicate} title="Duplicate"><Icon name="copy" /></button>
-        <details className="menu">
-          <summary className="circle dashed" title="Export"><Icon name="download" /></summary>
-          <div>
-            <button onClick={exportPng}>PNG, this layout</button>
-            <button onClick={exportSheet}>PNG, all layouts</button>
-            {view === '3d' && <button onClick={export3d}>PNG, 3D shot</button>}
-            <button onClick={exportJson}>JSON</button>
-          </div>
-        </details>
-        <button className="circle dashed danger" onClick={remove} title="Delete"><Icon name="trash" /></button>
-      </div>
-
       <div className="ed-body">
-        <aside className={`rail ${refining ? 'busy' : ''}`}>
-          <section>
-            <h3>Colors <span className="dim">{usedInBase.size} in the base kit</span></h3>
-            <div className="bands">
-              {p.colors.map((c, i) => {
-                const on = brush === c.id
-                return (
-                  <div key={c.id} className={`band ${on ? 'on' : ''}`} style={{ background: c.hex, color: inkOn(c.hex) }} onClick={() => pick(c.id)}>
-                    <div className="band-row">
-                      <span className="num" title={`Caps of this color on ${layout.name}`}>{stats?.perColor[c.id] ?? 0}</span>
-                      <input className="band-name" value={c.name} onChange={(e) => setColor(c.id, 'cname', (x) => (x.name = e.target.value), false)} />
-                      {p.base === c.id && <span className="flag">Base</span>}
-                      <button
-                        className="legend-chip"
-                        style={{ color: c.showLegend ? c.legend : undefined }}
-                        title={c.showLegend ? 'Legends on. Click for blank caps' : 'Blank caps. Click to show legends'}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setColor(c.id, 'leg', (x) => (x.showLegend = !x.showLegend))
-                        }}
-                      >
-                        {c.showLegend ? 'Aa' : '—'}
-                      </button>
-                      {i < 9 && <kbd>{i + 1}</kbd>}
-                    </div>
-                    {on && (
-                      <div className="band-ctl" onClick={(e) => e.stopPropagation()}>
-                        <label className="dab" title="Cap color">
-                          <input type="color" value={c.hex} onChange={(e) => setColor(c.id, 'hex', (x) => (x.hex = e.target.value))} />
-                          Cap
-                        </label>
-                        <label className={`dab ${c.showLegend ? '' : 'off'}`} title="Legend color">
-                          <input type="color" value={c.legend} disabled={!c.showLegend} onChange={(e) => setColor(c.id, 'legc', (x) => (x.legend = e.target.value))} />
-                          Legend
-                        </label>
-                        <div className="spacer" />
-                        {p.base !== c.id && <button className="pillbtn" title="Every unassigned key takes the base color" onClick={() => apply('base', (d) => (d.base = c.id))}>Make base</button>}
-                        <button className="pillbtn icon-only" title="Remove this color" disabled={p.colors.length < 2} onClick={() => removeColor(c.id)}><Icon name="trash" size={14} /></button>
+        <aside className={`rail left ${refining ? 'busy' : ''}`}>
+          <div className="rail-scroll">
+            <section>
+              <h3>Colors <span className="dim"><Roll value={usedInBase.size} /> in the base kit</span></h3>
+              <div className="bands" onPointerLeave={() => setLit(null)}>
+                {p.colors.map((c, i) => {
+                  const on = brush === c.id
+                  return (
+                    <div key={c.id} className={`band ${on ? 'on' : ''}`} style={{ '--c': c.hex, '--i': inkOn(c.hex) } as React.CSSProperties} onClick={() => pick(c.id)} onPointerEnter={() => setLit(c.id)}>
+                      <div className="band-row">
+                        {i < 9 ? <kbd title={`Press ${i + 1} to paint with this color`}>{i + 1}</kbd> : <span className="kbd-gap" />}
+                        <input className="band-name" value={c.name} spellCheck={false} onChange={(e) => setColor(c.id, 'cname', (x) => (x.name = e.target.value), false)} />
+                        {p.base === c.id && <span className="flag">Base</span>}
+                        <button
+                          className="legend-chip"
+                          style={{ color: c.showLegend ? c.legend : undefined }}
+                          title={c.showLegend ? 'Legends on. Click for blank caps' : 'Blank caps. Click to show legends'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setColor(c.id, 'leg', (x) => (x.showLegend = !x.showLegend))
+                          }}
+                        >
+                          {c.showLegend ? 'Aa' : '—'}
+                        </button>
+                        <span className="count" title={`Caps of this color on ${layout.name}`}><Roll value={stats?.perColor[c.id] ?? 0} /></span>
                       </div>
-                    )}
-                  </div>
-                )
-              })}
-              <button className="band add" onClick={addColor}><Icon name="plus" size={16} /> Add a color</button>
-            </div>
-          </section>
-
-          <section>
-            <h3>Kits <span className="dim">painting goes into the selected one</span></h3>
-            <div className="kits">
-              <div className={`kit ${target === 'base' ? 'on' : ''}`} onClick={() => setTarget('base')}>
-                <span className="radio" />
-                <b>Base kit</b>
-                <div className="spacer" />
-                <span className="count">{Object.keys(p.assign).length}</span>
+                      {on && (
+                        <div className="band-ctl" onClick={(e) => e.stopPropagation()}>
+                          <label className="dab" title="Cap color">
+                            <input type="color" value={c.hex} onChange={(e) => setColor(c.id, 'hex', (x) => (x.hex = e.target.value))} />
+                            Cap
+                          </label>
+                          <label className={`dab ${c.showLegend ? '' : 'off'}`} title="Legend color">
+                            <input type="color" value={c.legend} disabled={!c.showLegend} onChange={(e) => setColor(c.id, 'legc', (x) => (x.legend = e.target.value))} />
+                            Legend
+                          </label>
+                          <div className="band-acts">
+                            {p.base !== c.id && <button className="pillbtn" title="Every unassigned key takes the base color" onClick={() => apply('base', (d) => (d.base = c.id))}>Make base</button>}
+                            <button className="pillbtn icon-only" title="Remove this color" aria-label="Remove this color" disabled={p.colors.length < 2} onClick={() => removeColor(c.id)}><Icon name="trash" size={14} /></button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+                <button className="band add" onClick={addColor}><Icon name="plus" size={16} /> Add a color</button>
               </div>
-              {p.addons.map((a) => (
-                <div
-                  key={a.id}
-                  className={`kit ${target === a.id ? 'on' : ''}`}
-                  onClick={() => {
-                    setTarget(a.id)
-                    if (!a.enabled) apply('addon-on', (d) => (d.addons.find((x) => x.id === a.id)!.enabled = true))
-                  }}
-                >
-                  <span className="radio" title="Paint into this add-on" />
-                  <input className="kit-name" value={a.name} onChange={(e) => apply(`aname-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.name = e.target.value), false)} />
-                  <span className="count">{Object.keys(a.overrides).length}</span>
-                  <label className="switch" title="Show this add-on on the board" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={a.enabled} onChange={(e) => apply(`aen-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.enabled = e.target.checked))} />
-                    <i />
-                  </label>
-                  <button
-                    className="x"
-                    title="Delete add-on"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (target === a.id) setTarget('base')
-                      apply('rm-addon', (d) => (d.addons = d.addons.filter((x) => x.id !== a.id)))
+            </section>
+
+            <section>
+              <h3>Kits <span className="dim">you paint into the selected one</span></h3>
+              <div className="kits">
+                <div className={`kit ${target === 'base' ? 'on' : ''}`} onClick={() => setTarget('base')}>
+                  <span className="radio" />
+                  <b className="kit-name">Base kit</b>
+                  <span className="kit-end"><span className="count" title="Keys painted in the base kit"><Roll value={Object.keys(p.assign).length} /></span></span>
+                </div>
+                {p.addons.map((a) => (
+                  <div
+                    key={a.id}
+                    className={`kit ${target === a.id ? 'on' : ''}`}
+                    onClick={() => {
+                      setTarget(a.id)
+                      if (!a.enabled) apply('addon-on', (d) => (d.addons.find((x) => x.id === a.id)!.enabled = true))
                     }}
                   >
-                    <Icon name="x" size={14} />
-                  </button>
-                  {a.note && <p className="note">{a.note}</p>}
-                </div>
-              ))}
-              <button
-                className="textbtn"
-                onClick={() => {
-                  const aid = uid('a_')
-                  apply('add-addon', (d) => d.addons.push({ id: aid, name: `Add-on ${d.addons.length + 1}`, enabled: true, overrides: {} }))
-                  setTarget(aid)
-                }}
-              >
-                <Icon name="plus" size={15} /> Add-on kit
-              </button>
-            </div>
-          </section>
+                    <span className="radio" title="Paint into this add-on" />
+                    <input className="kit-name" value={a.name} spellCheck={false} onChange={(e) => apply(`aname-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.name = e.target.value), false)} />
+                    <label className="switch" title="Show this add-on on the board" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={a.enabled} onChange={(e) => apply(`aen-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.enabled = e.target.checked))} />
+                      <i />
+                    </label>
+                    <span className="kit-end">
+                      <span className="count" title="Keys this add-on replaces"><Roll value={Object.keys(a.overrides).length} /></span>
+                      <button
+                        className="x"
+                        title="Delete add-on"
+                        aria-label="Delete add-on"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (target === a.id) setTarget('base')
+                          apply('rm-addon', (d) => (d.addons = d.addons.filter((x) => x.id !== a.id)))
+                        }}
+                      >
+                        <Icon name="x" size={14} />
+                      </button>
+                    </span>
+                    {a.note && <p className="note" title={a.note}>{a.note}</p>}
+                  </div>
+                ))}
+                <button
+                  className="textbtn"
+                  onClick={() => {
+                    const aid = uid('a_')
+                    apply('add-addon', (d) => d.addons.push({ id: aid, name: `Add-on ${d.addons.length + 1}`, enabled: true, overrides: {} }))
+                    setTarget(aid)
+                  }}
+                >
+                  <Icon name="plus" size={15} /> Add-on kit
+                </button>
+              </div>
+            </section>
+          </div>
 
-          <section>
+          <section className="rail-foot">
             <h3>Stage</h3>
             <div className="dabs">
               <label className="dab" title="Keyboard case color">
@@ -391,35 +443,45 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
                 Backdrop
               </label>
               <div className="spacer" />
-              {p.backdrop && <button className="pillbtn" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
-              <button className="pillbtn" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#e2e2e2'), false)}>Neutral</button>
+              {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
+              <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#e2e2e2'), false)}>Neutral</button>
             </div>
           </section>
         </aside>
 
         <div className="stage-col">
-          <div className={`stage view-${view} tool-${tool} ${refining ? 'busy' : ''}`} style={{ '--bg': backdrop, '--on': inkOn(backdrop) } as React.CSSProperties}>
+          <h3 className="stage-label">
+            <a href="#/" title="Back to the gallery" onClick={() => flush().then(onChanged)}>← Gallery</a>
+            <span className="dim" title="Its number in the gallery">{number != null ? `/ ${pad2(number)}` : ''}</span>
+            <span className="save-state">{saved ? 'Saved' : 'Saving…'}</span>
+          </h3>
+          <div className={`stage view-${view} tool-${tool} ${refining ? 'busy' : ''} ${fresh ? 'fresh' : ''}`} style={{ '--bg': backdrop, '--on': inkOn(backdrop) } as React.CSSProperties}>
             <div className="stage-top">
-              <div className="seg">
-                {(['flat', '3d', 'all'] as View[]).map((v) => (
-                  <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'flat' ? 'Flat' : v === '3d' ? '3D' : 'All layouts'}</button>
-                ))}
-              </div>
-              <div className="spacer" />
-              {view === '3d' ? (
-                <label className="light" title="Scene brightness">
-                  Light
-                  <input type="range" min={0.5} max={1.6} step={0.05} value={exposure} onChange={(e) => setExposure(Number(e.target.value))} />
+              <div className="stage-id">
+                <label className="name-fit" data-value={p.name || 'Untitled'} style={{ '--fit': fit } as React.CSSProperties}>
+                  <input className="name" size={1} value={p.name} placeholder="Untitled" spellCheck={false} aria-label="Name" onChange={(e) => apply('name', (d) => (d.name = e.target.value), false)} />
                 </label>
-              ) : (
-                <span className="stage-note">{layout.keys.length} keys · {stats?.colorsUsed} colors</span>
-              )}
-              <button className={`toggle ${legends ? 'on' : ''}`} onClick={() => setLegends(!legends)} title="Show legends (L)"><Icon name="type" size={15} /> Legends</button>
+              </div>
+              <div className="stage-acts">
+                <button className={`circle tip-down ${p.starred ? 'solid' : 'dashed'}`} data-tip={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={() => apply('star', (d) => (d.starred = !d.starred), false)}><Icon name="star" fill={p.starred} /></button>
+                <button className="circle dashed tip-down" data-tip="Duplicate" aria-label="Duplicate" onClick={duplicate}><Icon name="copy" /></button>
+                <details className="menu" ref={menuRef}>
+                  <summary className="circle dashed tip-down" data-tip="Export" aria-label="Export"><Icon name="download" /></summary>
+                  <div>
+                    <button onClick={exportAs(exportPng)}>PNG, this layout</button>
+                    <button onClick={exportAs(exportSheet)}>PNG, all layouts</button>
+                    {view === '3d' && <button onClick={exportAs(export3d)}>PNG, 3D shot</button>}
+                    <button onClick={exportAs(exportJson)}>JSON</button>
+                  </div>
+                </details>
+                <Confirm className="tip-down" label="Delete" question="Delete it?" onConfirm={remove} />
+              </div>
             </div>
 
             <div className="stage-mid">
               {view === 'flat' && (
-                <div className="board-wrap" style={{ maxWidth: `${layout.width * 66}px` }}>
+                <div className={`board-wrap ${litHex ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
+                  {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
                 </div>
               )}
@@ -427,7 +489,7 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
               {view === 'all' && (
                 <div className="all">
                   {LAYOUTS.map((l, i) => (
-                    <button key={l.id} className="all-cell" style={{ flexBasis: `${l.width * 24}px` }} onClick={() => { setLayoutId(l.id); setView('flat') }}>
+                    <button key={l.id} className={`all-cell ${l.id === layout.id ? 'on' : ''}`} style={{ '--w': (l.width + 0.84) / SHEET_REF } as React.CSSProperties} onClick={() => { setLayoutId(l.id); setView('flat') }}>
                       <Thumb kit={p} layoutId={l.id} legends={legends} />
                       <span><b>{pad2(i + 1)}</b> {l.name}</span>
                     </button>
@@ -436,69 +498,130 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
               )}
             </div>
 
-            {view === 'flat' && (
-              <div className="stage-bottom">
-                <div className="dock">
-                  {(['paint', 'erase', 'pick'] as Tool[]).map((t) => (
-                    <button key={t} className={tool === t ? 'on' : ''} onClick={() => setTool(t)} title={t === 'paint' ? 'Paint (B)' : t === 'erase' ? 'Erase back to the inherited color (E, or Shift-click)' : 'Pick a color from a key (I, or Alt-click)'}>
-                      <Icon name={t} />
+            <div className="stage-bottom">
+              <div className="stage-tools">
+                <div className="seg">
+                  {VIEWS.map((v) => (
+                    <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                      {v === 'flat' ? 'Flat' : v === '3d' ? '3D' : <>All<span className="more"> layouts</span></>}
                     </button>
                   ))}
-                  <i className="sep" />
-                  <button className={mirror && canMirror ? 'on' : ''} disabled={!canMirror} onClick={() => setMirror(!mirror)} title={canMirror ? 'Mirror: paint both halves at once (M)' : 'Mirroring is not available on this layout'}><Icon name="mirror" /></button>
-                  <i className="sep" />
-                  <button onClick={() => step(undo.current, redo.current)} title="Undo (⌘Z)"><Icon name="undo" /></button>
-                  <button onClick={() => step(redo.current, undo.current)} title="Redo (⇧⌘Z)"><Icon name="redo" /></button>
                 </div>
-                <p className="hint">
-                  {hoverDef && hover ? (
-                    <>
-                      <b>{hoverDef.label.replace('\n', ' ') || 'Space'}</b> {hoverDef.w}u{hoverDef.h > 1 ? ` × ${hoverDef.h}u` : ''}
-                      {hoverDef.inherits && <> · follows {KEYS[hoverDef.inherits].label.replace('\n', ' ') || 'Space'} {KEYS[hoverDef.inherits].w}u{p.assign[hover] ? ', overridden' : ''}</>}
-                      {' · '}on {KEY_LAYOUTS[hover]?.length ?? 0} of {LAYOUTS.length} layouts
-                    </>
-                  ) : (
-                    <>Drag to {tool}{mirror && canMirror ? ', mirrored' : ''} into {target === 'base' ? 'the base kit' : `“${p.addons.find((a) => a.id === target)?.name ?? ''}”`}. The same keycap changes on every layout.</>
-                  )}
-                </p>
+                {view === 'flat' ? (
+                  <div className="dock" ref={dock}>
+                    {TOOLS.map(([t, tip]) => (
+                      <button key={t} className={tool === t ? 'on' : ''} data-tip={tip} aria-label={tip} onClick={() => setTool(t)}><Icon name={t} /></button>
+                    ))}
+                    <i className="sep" />
+                    <button className={mirror && canMirror ? 'on' : ''} disabled={!canMirror} data-tip={canMirror ? 'Mirror both halves · M' : 'No mirroring on this layout'} aria-label="Mirror" onClick={() => setMirror(!mirror)}><Icon name="mirror" /></button>
+                    <i className="sep" />
+                    <button disabled={!undo.current.length} data-tip="Undo · ⌘Z" aria-label="Undo" onClick={() => step(undo.current, redo.current)}><Icon name="undo" /></button>
+                    <button disabled={!redo.current.length} data-tip="Redo · ⇧⌘Z" aria-label="Redo" onClick={() => step(redo.current, undo.current)}><Icon name="redo" /></button>
+                  </div>
+                ) : view === '3d' ? (
+                  <div className="light" title="Scene brightness">
+                    Light
+                    <BarSlider label="Scene brightness" value={exposure} min={0.5} max={1.6} step={0.05} bars={23} onChange={setExposure} format={(v) => `${Math.round(v * 100)}%`} />
+                    <Roll className="light-n" value={Math.round(exposure * 100)} />
+                  </div>
+                ) : (
+                  <span />
+                )}
+                <button className={`toggle ${legends ? 'on' : ''}`} data-tip="Legends · L" onClick={() => setLegends(!legends)}><Icon name="type" size={15} /> Legends</button>
               </div>
-            )}
-            {view === '3d' && <p className="hint">Drag to orbit · scroll to zoom · right-drag to pan</p>}
+              <p className="hint">
+                {view === '3d' ? (
+                  <>Drag to orbit · scroll to zoom · right-drag to pan</>
+                ) : view === 'all' ? (
+                  <>One kit on all {LAYOUTS.length} layouts, drawn at the same scale. Click one to open it.</>
+                ) : hoverDef && hover ? (
+                  <>
+                    <b>{hoverDef.label.replace('\n', ' ') || 'Space'}</b> {hoverDef.w}u{hoverDef.h > 1 ? ` × ${hoverDef.h}u` : ''}
+                    {hoverDef.inherits && <> · follows {KEYS[hoverDef.inherits].label.replace('\n', ' ') || 'Space'} {KEYS[hoverDef.inherits].w}u{p.assign[hover] ? ', overridden' : ''}</>}
+                    {' · '}on {KEY_LAYOUTS[hover]?.length ?? 0} of {LAYOUTS.length} layouts
+                  </>
+                ) : (
+                  tool === 'paint' ? (
+                    <>Drag to paint <b>{brushName}</b> into {targetName}{mirror && canMirror ? ', mirrored' : ''}. The same keycap changes on every layout.</>
+                  ) : tool === 'erase' ? (
+                    <>Drag to erase{mirror && canMirror ? ', mirrored' : ''}: {target === 'base' ? 'keys go back to the base color' : `keys drop out of ${targetName}`}.</>
+                  ) : (
+                    <>Click a key to pick up its color, then paint with it.</>
+                  )
+                )}
+              </p>
+            </div>
           </div>
 
-          {view !== 'all' && (
-            <div className="scrub">
-              <div className="scrub-now">
-                <b>{pad2(layoutIndex + 1)}</b>
-                <sup>/{LAYOUTS.length}</sup>
-                <span>{layout.name}</span>
-              </div>
-              <div className="scrub-strip">
-                <div className="ruler" />
-                <div className="scrub-names">
-                  {LAYOUT_GROUPS.map((g) => (
-                    <span key={g} className="lgroup">
-                      {LAYOUTS.filter((l) => l.group === g).map((l) => (
-                        <button key={l.id} className={layout.id === l.id ? 'on' : ''} onClick={() => setLayoutId(l.id)}>{l.name}</button>
-                      ))}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="scrub-nav">
-                <button className="circle dashed" onClick={() => cycle(-1)} title="Previous layout (←)"><Icon name="left" /></button>
-                <button className="circle solid" onClick={() => cycle(1)} title="Next layout (→)"><Icon name="right" /></button>
-              </div>
-            </div>
-          )}
+          <LayoutDial layoutId={layout.id} onChange={setLayoutId} />
         </div>
 
         <aside className="rail right">
-          <section>
+          <div className="rail-scroll">
+            <section>
+              <h3>Concept <span className="dim">{origin}</span></h3>
+              {p.source.image && <img className="src-img" src={p.source.image} alt="The picture this set was drawn from" />}
+              {editingConcept ? (
+                <textarea
+                  ref={conceptRef}
+                  className="concept"
+                  autoFocus
+                  rows={1}
+                  value={p.concept}
+                  placeholder="What it depicts, and how the keys make it read"
+                  onChange={(e) => apply('concept', (d) => (d.concept = e.target.value), false)}
+                  onBlur={() => setEditingConcept(false)}
+                  onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
+                />
+              ) : (
+                <p className={`concept ${p.concept ? '' : 'blank'}`} tabIndex={0} title="Click to read it all and edit" onClick={() => setEditingConcept(true)} onFocus={() => setEditingConcept(true)}>
+                  {p.concept || 'What it depicts, and how the keys make it read'}
+                </p>
+              )}
+              {p.source.prompt && <p className="src-prompt" title={p.source.prompt}>“{p.source.prompt}”</p>}
+              {p.source.credit && (
+                <p className="small dim">
+                  Picture: {p.source.creditUrl ? <a href={p.source.creditUrl} target="_blank" rel="noreferrer">{p.source.credit}</a> : p.source.credit}
+                </p>
+              )}
+            </section>
+
+            <section>
+              <h3>
+                Versions <span className="dim">{p.snapshots.length || ''}</span>
+                {naming === null && (
+                  <button className="textbtn" onClick={() => setNaming(`Version ${p.snapshots.length + 1}`)}>
+                    <Icon name="plus" size={15} /> Save
+                  </button>
+                )}
+              </h3>
+              {naming !== null && (
+                <div className="naming">
+                  <Field label="Name this version" value={naming} autoFocus onChange={setNaming} onEnter={saveVersion} onEscape={() => setNaming(null)} />
+                  <button className="circle solid" disabled={!naming.trim()} aria-label="Save this version" title="Save (Enter)" onClick={saveVersion}><Icon name="check" /></button>
+                </div>
+              )}
+              {!p.snapshots.length && naming === null && <p className="small dim">Save a named version before a big change and restore it any time.</p>}
+              {p.snapshots.map((s) => (
+                <div key={s.id} className="snap">
+                  <button className="snap-thumb" title="Restore this version" onClick={() => apply(`restore-${s.id}-${Date.now()}`, (d) => Object.assign(d, structuredClone(s.state) as KitState))}>
+                    <Thumb kit={s.state} layoutId={layout.id} />
+                  </button>
+                  <div>
+                    <b>{s.name}</b>
+                    <span>{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                  </div>
+                  <button className="x" title="Delete version" aria-label="Delete version" onClick={() => apply('rm-snap', (d) => (d.snapshots = d.snapshots.filter((x) => x.id !== s.id)), false)}><Icon name="x" size={14} /></button>
+                </div>
+              ))}
+            </section>
+          </div>
+
+          <section className="rail-foot">
             <h3>Refine <span className="dim">with Claude</span></h3>
             <div className="refine">
               <textarea rows={3} value={instruction} disabled={refining} placeholder="Make the eyes bigger and move the nose one key down" onChange={(e) => setInstruction(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runRefine() } }} />
-              <button className="circle solid" disabled={refining || !instruction.trim()} onClick={runRefine} title="Refine (Enter)"><Icon name="up" /></button>
+              <button className="circle solid" disabled={refining || !instruction.trim()} onClick={runRefine} title="Refine (Enter)" aria-label="Refine"><Icon name="up" /></button>
             </div>
             {refining && (
               <>
@@ -507,61 +630,6 @@ export function Editor({ id, jobs, onJob, onChanged }: { id: string; jobs: Job[]
               </>
             )}
             {refineErr && !refining && <p className="err small">{refineErr}</p>}
-          </section>
-
-          <section>
-            <h3>Kit <span className="dim">on {layout.name}</span></h3>
-            <div className="figures">
-              <div><b>{pad2(stats?.colorsUsed ?? 0)}</b><span>colors</span></div>
-              <div><b>{layout.keys.length}</b><span>keys</span></div>
-              <div><b>{pad2(p.addons.length)}</b><span>add-ons</span></div>
-            </div>
-          </section>
-
-          <section>
-            <h3>
-              Versions <span className="dim">{p.snapshots.length || ''}</span>
-              <button
-                className="textbtn"
-                onClick={() => {
-                  const name = prompt('Name this version', `Version ${p.snapshots.length + 1}`)
-                  if (name) apply('snap', (d) => d.snapshots.unshift({ id: uid('s_'), name, at: new Date().toISOString(), state: kitState(d) }), false)
-                }}
-              >
-                <Icon name="plus" size={15} /> Save
-              </button>
-            </h3>
-            {!p.snapshots.length && <p className="small dim">Save a named version before a big change and restore it any time.</p>}
-            {p.snapshots.map((s) => (
-              <div key={s.id} className="snap">
-                <button className="snap-thumb" title="Restore this version" onClick={() => apply(`restore-${s.id}-${Date.now()}`, (d) => Object.assign(d, structuredClone(s.state) as KitState))}>
-                  <Thumb kit={s.state} layoutId={layout.id} />
-                </button>
-                <div>
-                  <b>{s.name}</b>
-                  <span>{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                </div>
-                <button className="x" title="Delete version" onClick={() => apply('rm-snap', (d) => (d.snapshots = d.snapshots.filter((x) => x.id !== s.id)), false)}><Icon name="x" size={14} /></button>
-              </div>
-            ))}
-          </section>
-
-          {(p.source.prompt || p.source.image) && (
-            <section>
-              <h3>Source</h3>
-              {p.source.image && <img className="src-img" src={p.source.image} alt="" />}
-              {p.source.prompt && <p className="small dim">{p.source.prompt}</p>}
-              {p.source.credit && (
-                <p className="small dim">
-                  Picture: {p.source.creditUrl ? <a href={p.source.creditUrl} target="_blank" rel="noreferrer">{p.source.credit}</a> : p.source.credit}
-                </p>
-              )}
-            </section>
-          )}
-
-          <section className="keys">
-            <h3>Shortcuts</h3>
-            <p><kbd>1</kbd>–<kbd>9</kbd> color · <kbd>B</kbd> paint · <kbd>E</kbd> erase · <kbd>I</kbd> pick · <kbd>M</kbd> mirror · <kbd>L</kbd> legends · <kbd>←</kbd><kbd>→</kbd> layout · <kbd>⌘Z</kbd> undo</p>
           </section>
         </aside>
       </div>

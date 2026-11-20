@@ -1,21 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Proposal } from '../shared/model.ts'
+import { LAYOUTS } from '../shared/layouts.ts'
+import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
-import { Icon, LayoutSelect, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
+import { Confirm, LayoutDial, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
+import { Icon, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
 
 const IDEAS = ['a sleepy frog', 'a slice of pizza', 'a lighthouse at dusk', 'a cassette tape', 'a panda eating bamboo', 'a cut avocado', 'a ladybird', 'a sunset over water', 'a cup of ramen', 'a ghost', 'an owl at night', 'a kiwi cross-section']
+
+// How many proposals a job this page started will make. The server reports it too once it knows how;
+// this covers the jobs it does not, and survives a reload.
+const expected: Record<string, number> = (() => {
+  try {
+    return JSON.parse(sessionStorage.getItem('kp.expected') || '{}')
+  } catch {
+    return {}
+  }
+})()
+const expect = (jobId: string, n: number) => {
+  expected[jobId] = n
+  sessionStorage.setItem('kp.expected', JSON.stringify(expected))
+}
 
 function Composer({ onJob }: { onJob: () => void }) {
   const [prompt, setPrompt] = useState('')
   const [image, setImage] = useState<{ name: string; url: string } | null>(null)
   const [variants, setVariants] = useState(3)
-  const [focus, setFocus] = useState('tkl')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
   const [err, setErr] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const ideas = useMemo(() => [...IDEAS].sort(() => Math.random() - 0.5).slice(0, 4), [])
+  const ideas = useMemo(() => [...IDEAS].sort(() => Math.random() - 0.5).slice(0, 5), [])
 
   const attach = async (f: Blob | null | undefined) => {
     if (!f || !f.type.startsWith('image/')) return
@@ -31,7 +46,8 @@ function Composer({ onJob }: { onJob: () => void }) {
     setBusy(true)
     setErr('')
     try {
-      await api.generate({ prompt: text, image: image?.name, variants, focus })
+      const job = await api.generate({ prompt: text, image: image?.name, variants })
+      expect(job.id, variants)
       setPrompt('')
       setImage(null)
       onJob()
@@ -75,56 +91,81 @@ function Composer({ onJob }: { onJob: () => void }) {
         {image ? (
           <span className="attached">
             <img src={image.url} alt="" />
-            <button className="circle sm solid" onClick={() => setImage(null)} title="Remove picture"><Icon name="x" size={14} /></button>
+            <button className="circle sm solid" onClick={() => setImage(null)} title="Remove picture" aria-label="Remove picture"><Icon name="x" size={14} /></button>
           </span>
         ) : (
-          <button className="circle dashed" onClick={() => fileRef.current?.click()} title="Attach a picture"><Icon name="image" /></button>
+          <button className="circle dashed" onClick={() => fileRef.current?.click()} data-tip="Attach a picture" aria-label="Attach a picture"><Icon name="image" /></button>
         )}
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => attach(e.target.files?.[0])} />
         <span className="sentence">
           Make
-          <select className="tselect" value={variants} onChange={(e) => setVariants(Number(e.target.value))}>
-            {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'variant' : 'variants'}</option>)}
-          </select>
-          composed for
-          <LayoutSelect value={focus} onChange={setFocus} />
+          <Stepper value={variants} min={1} max={4} onChange={setVariants} label="Variants" />
+          {variants === 1 ? 'variant' : 'variants'}
         </span>
-        <div className="spacer" />
+        <div className="ideas">
+          <span>Try</span>
+          {ideas.map((i) => (
+            <button key={i} onClick={() => setPrompt(i)}>{i}</button>
+          ))}
+        </div>
         {err && <span className="err">{err}</span>}
-        <button className="circle lg solid" disabled={!ready} onClick={() => go()} title="Generate (Enter)"><Icon name="up" size={24} /></button>
-      </div>
-      <div className="ideas">
-        <span>Try</span>
-        {ideas.map((i) => (
-          <button key={i} onClick={() => setPrompt(i)}>{i}</button>
-        ))}
+        <button className="circle lg solid" disabled={!ready} onClick={() => go()} data-tip="Generate · Enter" aria-label="Generate"><Icon name="up" size={24} /></button>
       </div>
     </div>
   )
 }
 
-function Jobs({ jobs }: { jobs: Job[] }) {
+const BLANK = blankProposal()
+const LAYOUT_IDS = LAYOUTS.map((l) => l.id)
+const TEN_MINUTES = 10 * 60_000
+
+/**
+ * Work in progress sits in the grid as the cards it is about to become: blank boards with a wave running
+ * over them, one per proposal on its way. A job that failed stays for a while with its reason.
+ */
+function Pending({ jobs, layoutId }: { jobs: Job[]; layoutId: string }) {
   const [open, setOpen] = useState<string | null>(null)
-  const recent = jobs.filter((x) => x.status === 'running' || Date.now() - new Date(x.endedAt ?? x.startedAt).getTime() < 10 * 60_000)
-  const now = useNow(recent.some((x) => x.status === 'running'))
-  if (!recent.length) return null
+  const [gone, setGone] = useState<string[]>([])
+  const live = jobs.filter((j) => j.kind !== 'refine' && !gone.includes(j.id) && (j.status === 'running' || (j.status === 'error' && Date.now() - new Date(j.endedAt ?? j.startedAt).getTime() < TEN_MINUTES)))
+  const now = useNow(live.some((j) => j.status === 'running'))
+  if (!live.length) return null
+  const shown = live.find((j) => j.id === open)
   return (
-    <div className="jobs">
-      {recent.map((job) => (
-        <div key={job.id} className={`job ${job.status}`} onClick={() => setOpen(open === job.id ? null : job.id)}>
-          <div className="job-head">
-            <i className={`dot ${job.status === 'running' ? 'live' : ''}`} />
-            <div className="job-text">
-              <b>{job.title}</b>
-              <span>{job.status === 'running' ? job.log[job.log.length - 1] ?? 'starting…' : job.status === 'error' ? job.error : `${job.proposalIds.length} proposal${job.proposalIds.length === 1 ? '' : 's'} ready`}</span>
+    <section>
+      <h2 className="day">
+        Now <span className="dim"><Roll value={live.filter((j) => j.status === 'running').length} /></span>
+      </h2>
+      <div className="grid">
+        {live.map((job) => {
+          const running = job.status === 'running'
+          const n = running ? Math.max(1, Math.min(8, job.expect ?? expected[job.id] ?? 1)) : 1
+          return Array.from({ length: n }, (_, i) => (
+            <div key={`${job.id}-${i}`} className={`card pending ${job.status}`} role="button" tabIndex={0} title="Show the log" onClick={() => setOpen(open === job.id ? null : job.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(open === job.id ? null : job.id)}>
+              <div className="card-top">
+                <span className="flag">
+                  <i className={`dot ${running ? 'live' : ''}`} /> {running ? (job.kind === 'daily' ? 'Scouting' : 'Generating') : 'Failed'}
+                </span>
+                {n > 1 && <span className="flag">{i + 1} of {n}</span>}
+                <div className="spacer" />
+                {running ? (
+                  <Roll className="card-time" value={elapsed(job.startedAt, now)} />
+                ) : (
+                  <button className="card-act keep" aria-label="Dismiss" title="Dismiss" onClick={(e) => { e.stopPropagation(); setGone([...gone, job.id]) }}><Icon name="x" size={16} /></button>
+                )}
+              </div>
+              <div className={`card-art ${running ? 'wave' : ''}`} style={{ '--lag': i } as React.CSSProperties}>
+                <Thumb kit={BLANK} layoutId={layoutId} />
+              </div>
+              <div className="card-foot">
+                <b>{job.title}</b>
+                <p>{running ? job.log[job.log.length - 1] ?? 'starting…' : job.error}</p>
+              </div>
             </div>
-            <span className="job-time">{elapsed(job.startedAt, job.endedAt ? new Date(job.endedAt).getTime() : now)}</span>
-          </div>
-          {job.status === 'running' && <div className="ruler moving" />}
-          {open === job.id && <pre>{job.log.join('\n') || '…'}</pre>}
-        </div>
-      ))}
-    </div>
+          ))
+        })}
+      </div>
+      {shown && <pre className="job-log">{shown.log.join('\n') || '…'}</pre>}
+    </section>
   )
 }
 
@@ -141,11 +182,69 @@ function dayLabel(iso: string): string {
   return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
+/** A proposal as a poster: its board on the layout the dial shows, its name, and a strip of what the kit is made of. */
+function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; number: number; layoutId: string; fresh: boolean; onStar: () => void; onRemove: () => void }) {
+  const [lit, setLit] = useState<string | null>(null) // the colour the pointer is on, in the strip
+  const stats = useMemo(() => layoutStats(p, layoutId), [p, layoutId])
+  const used = p.colors.filter((c) => stats.perColor[c.id])
+  const bg = posterColor(p)
+  const litColor = used.find((c) => c.id === lit)
+  return (
+    <a className={`card ${fresh ? 'fresh' : ''}`} data-id={p.id} href={`#/p/${p.id}`} style={{ '--bg': bg, '--on': inkOn(bg) } as React.CSSProperties}>
+      {/* point at a colour in the strip and the board shows only the caps of that colour */}
+      {litColor && <style>{`.card[data-id="${p.id}"] .key:not([data-c="${litColor.hex.slice(1)}"]) { opacity: 0.16; }`}</style>}
+      <div className="card-top">
+        <span className="num">{pad2(number)}</span>
+        {!p.seen && <span className="flag"><i className="dot" /> New</span>}
+        {p.source.kind === 'daily' && <span className="flag">Daily</span>}
+        {p.source.image && <span className="flag icon" title="Made from a picture"><Icon name="image" size={13} /></span>}
+      </div>
+      <div className="card-acts">
+        <Confirm className="card-act" label="Delete" question="Delete?" size={16} tip={false} onConfirm={onRemove} />
+        <button className={`card-act ${p.starred ? 'keep' : ''}`} title={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={(e) => { e.preventDefault(); onStar() }}><Icon name="star" size={17} fill={p.starred} /></button>
+      </div>
+      <div className="card-art">
+        <Thumb kit={p} layoutId={layoutId} />
+      </div>
+      <div className="card-foot">
+        <b>{p.name}</b>
+        <p>{p.concept}</p>
+        <div className="strip-row" onPointerLeave={() => setLit(null)}>
+          <div className="strip">
+            {used.map((c) => (
+              <i key={c.id} className={lit && lit !== c.id ? 'off' : ''} style={{ flexGrow: stats.perColor[c.id], background: c.hex }} onPointerEnter={() => setLit(c.id)} />
+            ))}
+          </div>
+          <span>
+            {litColor ? (
+              <>{litColor.name} · <Roll value={stats.perColor[litColor.id]} /></>
+            ) : (
+              <><Roll value={used.length} /> colors{p.addons.length > 0 && ` · +${p.addons.length} add-on${p.addons.length > 1 ? 's' : ''}`}</>
+            )}
+          </span>
+        </div>
+      </div>
+    </a>
+  )
+}
+
 export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void }) {
   const [filter, setFilter] = useState<Filter>('All')
   const [q, setQ] = useState('')
-  const [layoutId, setLayoutId] = useState(() => localStorage.getItem('kp.galleryLayout') || 'tkl')
-  useEffect(() => localStorage.setItem('kp.galleryLayout', layoutId), [layoutId])
+  const [layoutId, setLayoutId] = useLayoutId()
+
+  // ← and → step through the layouts here as they do in the editor
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      e.preventDefault()
+      setLayoutId(LAYOUT_IDS[(LAYOUT_IDS.indexOf(layoutId) + (e.key === 'ArrowRight' ? 1 : LAYOUT_IDS.length - 1)) % LAYOUT_IDS.length])
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [layoutId, setLayoutId])
 
   // a stable catalogue number: 1 is the oldest proposal
   const numbers = useMemo(() => {
@@ -153,6 +252,25 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
     ;[...proposals].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1)).forEach((p, i) => m.set(p.id, i + 1))
     return m
   }, [proposals])
+
+  // proposals that arrive while the gallery is open come in with their caps filling in
+  const known = useRef<Set<string> | null>(null)
+  const freshTimer = useRef(0)
+  const [fresh, setFresh] = useState<string[]>([])
+  useEffect(() => {
+    if (!loaded) return
+    if (!known.current) {
+      known.current = new Set(proposals.map((p) => p.id))
+      return
+    }
+    const added = proposals.filter((p) => !known.current!.has(p.id)).map((p) => p.id)
+    if (!added.length) return
+    for (const id of added) known.current.add(id)
+    setFresh(added)
+    clearTimeout(freshTimer.current)
+    freshTimer.current = window.setTimeout(() => setFresh([]), 2800)
+  }, [proposals, loaded])
+  useEffect(() => () => clearTimeout(freshTimer.current), [])
 
   const days = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -175,7 +293,6 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
     reload()
   }
   const remove = async (p: Proposal) => {
-    if (!confirm(`Delete "${p.name}"? It moves to data/trash.`)) return
     await api.remove(p.id)
     reload()
   }
@@ -186,64 +303,38 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
 
   return (
     <main className="gallery">
-      <section className="hero">
-        <Composer onJob={onJob} />
-        <Jobs jobs={jobs} />
-      </section>
+      <Composer onJob={onJob} />
 
       <div className="filters">
         <div className="tabs">
           {FILTERS.map((f) => (
             <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
               {f}
-              <sup>{proposals.filter((p) => matches(p, f)).length}</sup>
+              <sup><Roll value={proposals.filter((p) => matches(p, f)).length} /></sup>
             </button>
           ))}
         </div>
         <div className="spacer" />
-        <input className="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-        <span className="sentence">
-          shown on
-          <LayoutSelect value={layoutId} onChange={setLayoutId} />
-        </span>
+        <Seek value={q} onChange={setQ} />
         <button className="textbtn" onClick={blank}><Icon name="plus" size={15} /> Blank</button>
       </div>
+
+      {/* one dial for every card: scrub it and the whole gallery changes layout */}
+      <LayoutDial layoutId={layoutId} onChange={setLayoutId} className="pinned" />
+
+      <Pending jobs={jobs} layoutId={layoutId} />
 
       {loaded && !shown && <p className="empty">{proposals.length ? 'Nothing matches.' : 'Nothing here yet. Describe an idea above, or switch on the daily scout in Settings.'}</p>}
 
       {days.map((day) => (
         <section key={day.label}>
           <h2 className="day">
-            {day.label} <span className="dim">{day.items.length}</span>
+            {day.label} <span className="dim"><Roll value={day.items.length} /></span>
           </h2>
           <div className="grid">
-            {day.items.map((p) => {
-              const bg = posterColor(p)
-              return (
-                <a key={p.id} className="card" href={`#/p/${p.id}`} style={{ background: bg, color: inkOn(bg) }}>
-                  <div className="card-top">
-                    <span className="num">{pad2(numbers.get(p.id) ?? 0)}</span>
-                    {!p.seen && <span className="flag"><i className="dot" /> New</span>}
-                    {p.source.kind === 'daily' && <span className="flag">Daily</span>}
-                    {p.source.image && <span className="flag">From picture</span>}
-                    <div className="spacer" />
-                    <button className="card-act hide" title="Delete" onClick={(e) => { e.preventDefault(); remove(p) }}><Icon name="trash" size={16} /></button>
-                    <button className={`card-act ${p.starred ? '' : 'hide'}`} title={p.starred ? 'Unstar' : 'Star'} onClick={(e) => { e.preventDefault(); star(p) }}><Icon name="star" size={18} fill={p.starred} /></button>
-                  </div>
-                  <div className="card-art">
-                    <Thumb kit={p} layoutId={layoutId} />
-                  </div>
-                  <div className="card-foot">
-                    <b>{p.name}</b>
-                    <p>{p.concept}</p>
-                    <div className="swatches">
-                      {p.colors.map((c) => <i key={c.id} style={{ background: c.hex }} title={c.name} />)}
-                      {p.addons.length > 0 && <span>+{p.addons.length} add-on{p.addons.length > 1 ? 's' : ''}</span>}
-                    </div>
-                  </div>
-                </a>
-              )
-            })}
+            {day.items.map((p) => (
+              <Card key={p.id} p={p} number={numbers.get(p.id) ?? 0} layoutId={layoutId} fresh={fresh.includes(p.id)} onStar={() => star(p)} onRemove={() => remove(p)} />
+            ))}
           </div>
         </section>
       ))}

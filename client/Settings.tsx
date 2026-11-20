@@ -1,36 +1,54 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Settings } from './api.ts'
+import { Field, Stepper, TimeCells } from './kit.tsx'
 import { Icon } from './ui.tsx'
 
 export function SettingsPage({ onJob }: { onJob: () => void }) {
   const [s, setS] = useState<Settings | null>(null)
-  const [msg, setMsg] = useState('')
+  const [note, setNote] = useState('')
   const [err, setErr] = useState('')
+  const [model, setModel] = useState('')
+  const noteTimer = useRef(0)
 
   useEffect(() => {
-    api.settings().then(setS).catch((e) => setErr(e.message))
+    api
+      .settings()
+      .then((got) => {
+        setS(got)
+        setModel(got.model)
+      })
+      .catch((e) => setErr(e.message))
+    return () => clearTimeout(noteTimer.current)
   }, [])
   if (!s) return <main className="empty">{err || 'Loading…'}</main>
 
+  // every change saves at once; a word beside the title says so and fades
+  const say = (text: string, ms = 1800) => {
+    setNote(text)
+    clearTimeout(noteTimer.current)
+    noteTimer.current = window.setTimeout(() => setNote(''), ms)
+  }
   const save = async (patch: Partial<Settings>) => {
     setErr('')
-    setMsg('')
     try {
       setS(await api.saveSettings(patch))
-      setMsg('Saved')
+      say('Saved')
     } catch (e: any) {
       setErr(e.message)
     }
   }
   const daily = (patch: Partial<Settings['daily']>) => save({ daily: { ...s.daily, ...patch } })
-  const time = `${String(s.daily.hour).padStart(2, '0')}:${String(s.daily.minute).padStart(2, '0')}`
+  const saveModel = () => model.trim() !== s.model && save({ model: model.trim() })
 
   return (
     <main className="settings">
-      <h1>
-        Daily<br />
-        <span className="dim">scout.</span>
-      </h1>
+      <header className="settings-head">
+        <h1>
+          Daily<br />
+          <span className="dim">scout.</span>
+        </h1>
+        <span className={`save-state ${note ? 'show' : ''}`} role="status">{note}</span>
+      </header>
       <p className="lede">
         Once a day Claude invents fresh subjects, pulls a reference picture for some of them, designs a proposal for each, reviews its own render, and files the results in the gallery as new. It runs as a macOS background job, so the app can be closed; if the Mac is asleep it runs on the next wake.
       </p>
@@ -48,31 +66,23 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
         <div className="srow">
           <div>
             <b>At</b>
-            <span>Local time</span>
+            <span>Local time. Click and type four digits.</span>
           </div>
-          <input className="bigfield" type="time" value={time} onChange={(e) => { const [h, m] = e.target.value.split(':').map(Number); if (!Number.isNaN(h)) daily({ hour: h, minute: m || 0 }) }} />
+          <TimeCells label="Time of the daily run" hour={s.daily.hour} minute={s.daily.minute} onChange={(hour, minute) => daily({ hour, minute })} />
         </div>
         <div className="srow">
           <div>
             <b>Proposals per day</b>
             <span>Each takes several minutes of Claude time</span>
           </div>
-          <div className="stepper">
-            <button className="circle dashed" onClick={() => daily({ count: Math.max(1, s.daily.count - 1), fromImages: Math.min(s.daily.fromImages, Math.max(1, s.daily.count - 1)) })}>−</button>
-            <b>{String(s.daily.count).padStart(2, '0')}</b>
-            <button className="circle dashed" onClick={() => daily({ count: Math.min(8, s.daily.count + 1) })}>+</button>
-          </div>
+          <Stepper className="big" label="Proposals per day" pad={2} value={s.daily.count} min={1} max={8} onChange={(count) => daily({ count, fromImages: Math.min(s.daily.fromImages, count) })} />
         </div>
         <div className="srow">
           <div>
             <b>From scraped pictures</b>
             <span>The rest come from Claude's own ideas</span>
           </div>
-          <div className="stepper">
-            <button className="circle dashed" onClick={() => daily({ fromImages: Math.max(0, s.daily.fromImages - 1) })}>−</button>
-            <b>{String(s.daily.fromImages).padStart(2, '0')}</b>
-            <button className="circle dashed" onClick={() => daily({ fromImages: Math.min(s.daily.count, s.daily.fromImages + 1) })}>+</button>
-          </div>
+          <Stepper className="big" label="From scraped pictures" pad={2} value={s.daily.fromImages} min={0} max={s.daily.count} onChange={(fromImages) => daily({ fromImages })} />
         </div>
         <div className="srow">
           <div>
@@ -84,13 +94,14 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
           </div>
           <button
             className="circle solid lg"
-            title="Run the scout now"
+            data-tip="Run the scout now"
+            aria-label="Run the scout now"
             onClick={async () => {
               setErr('')
               try {
                 await api.runDaily()
                 onJob()
-                setMsg('Started. Progress shows in the gallery.')
+                say('Started. It shows in the gallery.', 4000)
               } catch (e: any) {
                 setErr(e.message)
               }
@@ -120,10 +131,9 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
             <b>Model</b>
             <span>Leave empty for the Claude Code default</span>
           </div>
-          <input className="bigfield" type="text" placeholder="default" defaultValue={s.model} onBlur={(e) => e.target.value !== s.model && save({ model: e.target.value.trim() })} />
+          <Field className="wide" label="Model name" value={model} onChange={setModel} onEnter={saveModel} onBlur={saveModel} />
         </div>
       </div>
-      {msg && <p className="dim">{msg}</p>}
       {err && <p className="err">{err}</p>}
     </main>
   )

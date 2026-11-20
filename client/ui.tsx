@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { LAYOUTS, LAYOUT_GROUPS } from '../shared/layouts.ts'
 import type { Proposal } from '../shared/model.ts'
 import { chroma, luminance } from '../shared/svg.ts'
 
@@ -22,6 +21,8 @@ const PATHS: Record<string, string> = {
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4',
   check: 'M5 12l5 5 9-10',
   type: 'M5 7V5h14v2M12 5v14M9 19h6',
+  minus: 'M5 12h14',
+  search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4.1-4.1',
 }
 
 export function Icon({ name, size = 18, fill = false }: { name: keyof typeof PATHS | string; size?: number; fill?: boolean }) {
@@ -70,19 +71,4 @@ export function useNow(active: boolean, ms = 1000): number {
 export function elapsed(from: string, to: number): string {
   const s = Math.max(0, Math.floor((to - new Date(from).getTime()) / 1000))
   return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`
-}
-
-/** A native select that looks like a bold word in a sentence. */
-export function LayoutSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  return (
-    <select className="tselect" value={value} onChange={(e) => onChange(e.target.value)}>
-      {LAYOUT_GROUPS.map((g) => (
-        <optgroup key={g} label={g}>
-          {LAYOUTS.filter((l) => l.group === g).map((l) => (
-            <option key={l.id} value={l.id}>{l.name}</option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  )
 }

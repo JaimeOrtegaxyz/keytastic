@@ -244,7 +244,8 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     const legend = o.legends !== false && c.showLegend ? legendSvg(def.label, iso ? 12 : 0, BACK[key.p] ?? 7, key.w, c.legend) : ''
     const inner = `<use href="#${id}"/>${legend}${HOMING.has(key.id) ? homingBar(key.w, key.p, c.hex) : ''}`
     const rot = key.r ? ` transform="rotate(${key.r} ${n(key.rx * U)} ${n(key.ry * U)})"` : ''
-    caps.push(`<g class="key" data-key="${key.id}"${rot}><g transform="translate(${n(key.x * U)} ${n(key.y * U)})">${inner}</g></g>`)
+    // data-c and the --kx/--ky position let the page light one colour or run a wave across the board with CSS alone
+    caps.push(`<g class="key" data-key="${key.id}" data-c="${c.hex.slice(1)}" style="--kx:${n(key.x)};--ky:${n(key.y)}"${rot}><g transform="translate(${n(key.x * U)} ${n(key.y * U)})">${inner}</g></g>`)
   }
 
   const all = (grow: number, fill: string, dx = 0, dy = 0, r?: number) => layout.keys.map((k) => place(k, outline(k, grow, fill, r), dx, dy)).join('')

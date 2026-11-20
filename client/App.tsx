@@ -62,6 +62,11 @@ export function App() {
   }
   const active = jobs.filter((x) => x.status === 'running').length
   const fresh = proposals.filter((p) => !p.seen).length
+  // the same catalogue number the gallery shows: 1 is the oldest proposal
+  const numberOf = (id: string) => {
+    const i = [...proposals].sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1)).findIndex((x) => x.id === id)
+    return i < 0 ? undefined : i + 1
+  }
 
   return (
     <div className="app">
@@ -84,7 +89,7 @@ export function App() {
         )}
       </header>
       {route.name === 'gallery' && <Gallery proposals={proposals} loaded={loaded} jobs={jobs} reload={reload} onJob={kick} />}
-      {route.name === 'editor' && <Editor key={route.id} id={route.id} jobs={jobs} onJob={kick} onChanged={reload} />}
+      {route.name === 'editor' && <Editor key={route.id} id={route.id} number={numberOf(route.id)} jobs={jobs} onJob={kick} onChanged={reload} />}
       {route.name === 'settings' && <SettingsPage onJob={kick} />}
     </div>
   )
