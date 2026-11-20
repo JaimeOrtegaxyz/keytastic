@@ -341,8 +341,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .kit { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 11px 12px; border-radius: 16px; cursor: pointer; transition: background 0.15s; }
 .kit:hover { background: rgba(255, 255, 255, 0.5); }
 .kit.on { background: #fff; }
-.radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--grey); flex: none; }
-.kit.on .radio { border: 5px solid var(--ink); }
+/* One control per add-on: the switch puts it on the board. Clicking the row opens it, which is where paint then
+   goes until it is closed; the base kit has neither, it is what gets painted when nothing is open */
+.kit.base, .kit.base:hover { background: none; cursor: default; }
 .kit-name { flex: 1 1 0; width: 0; min-width: 40px; border: 0; outline: 0; background: none; padding: 0; font-weight: 700; letter-spacing: -0.02em; text-overflow: ellipsis; }
 .count { font-size: 12px; font-weight: 700; color: var(--grey); font-variant-numeric: tabular-nums; }
 /* the last slot of a kit row holds its key count, and its delete button while the row is hovered */
@@ -351,8 +352,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .kit-end .x { opacity: 0; }
 .kit:hover .kit-end .x, .kit-end .x:focus-visible { opacity: 1; }
 .kit:hover .kit-end .count:not(:only-child) { opacity: 0; }
-.kit .note { flex-basis: 100%; min-width: 0; margin: 0 0 0 24px; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kit .note { flex-basis: 100%; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kit.on .note { white-space: normal; }
+.kit .kit-open { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 0; font-size: 12px; font-weight: 700; }
 .kits .textbtn { margin: 8px 12px 0; justify-self: start; }
 @media (hover: none) {
   .kit-end .x { opacity: 1; }

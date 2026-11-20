@@ -77,7 +77,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   useEffect(() => localStorage.setItem('kp.light', String(light)), [light])
   const [brush, setBrush] = useState('')
   const [tool, setTool] = useState<Tool>('paint')
-  const [target, setTarget] = useState('base') // 'base' or an add-on id
+  const [target, setTarget] = useState('base') // where paint goes: 'base', or the id of the add-on that is open
+  const [litKit, setLitKit] = useState<string | null>(null) // the add-on under the pointer in the rail: the board shows only its caps
   const [hover, setHover] = useState<string | null>(null)
   const [instruction, setInstruction] = useState('')
   const [refineJob, setRefineJob] = useState<string | null>(null)
@@ -116,6 +117,12 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   useEffect(() => {
     load()
   }, [load])
+
+  // An open add-on is always one that is on the board. If it is switched off, deleted, or gone after an undo or a
+  // restored version, paint goes back to the base kit instead of into something that cannot be seen.
+  useEffect(() => {
+    if (target !== 'base' && p && !p.addons.some((a) => a.id === target && a.enabled)) setTarget('base')
+  }, [p, target])
 
   const flush = useCallback(async () => {
     clearTimeout(saveTimer.current)
@@ -183,6 +190,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
       else if (k === 'i') setTool('pick')
       else if (k === 'm') setMirror((v) => !v)
       else if (k === 'l') setLegends((v) => !v)
+      else if (k === 'escape') setTarget('base')
       else if (k === 'arrowleft' || k === 'arrowright') {
         e.preventDefault()
         setLayoutId((id) => {
@@ -254,7 +262,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     if (first) stroke.current++
     const twin = mirror ? layout.mirror[keyId] : undefined
     apply(`stroke${stroke.current}`, (d) => {
-      const addon = d.addons.find((a) => a.id === target)
+      const addon = d.addons.find((a) => a.id === target && a.enabled)
       const rank = addon ? d.addons.indexOf(addon) : -1
       // A stroke changes the cap you see. Where an add-on that is switched on covers the selected kit on a key, paint
       // put into the selected kit would stay hidden under it, so the stroke lands on that add-on instead.
@@ -278,6 +286,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
           map[id] = brush
           // painting a plain key with the base colour is the same as leaving it unassigned
           if (!layered && brush === d.base && !KEYS[id].inherits) delete map[id]
+          // and a cap in an add-on that matches what is under it is no cap at all: the key drops out of the add-on
+          if (layered) {
+            delete map[id]
+            if (resolveColorId(d, id) !== brush) map[id] = brush
+          }
         }
         for (const [k, color] of beside) if (shownAs(k) !== color) map[k] = color
       }
@@ -343,6 +356,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     if (tool === 'erase') setTool('paint')
   }
   const litHex = lit ? p.colors.find((c) => c.id === lit)?.hex : undefined
+  const litKeys = Object.keys(p.addons.find((a) => a.id === litKit)?.overrides ?? {}) // pointing at an add-on shows which caps are in it
   const saveVersion = () => {
     const name = naming?.trim()
     if (name) apply('snap', (d) => d.snapshots.unshift({ id: uid('s_'), name, at: new Date().toISOString(), state: kitState(d) }), false)
@@ -459,46 +473,74 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
             </section>
 
             <section>
-              <h3>Kits <span className="dim">you paint into the selected one</span></h3>
+              <h3>Kits <span className="dim">open one to paint into it</span></h3>
               <div className="kits">
-                <div className={`kit ${target === 'base' ? 'on' : ''}`} onClick={() => setTarget('base')}>
-                  <span className="radio" />
+                {/* the base kit is what paint goes into whenever no add-on is open */}
+                <div className="kit base" onClick={() => setTarget('base')}>
                   <b className="kit-name">Base kit</b>
                   <span className="kit-end"><span className="count" title="Keys painted in the base kit"><Roll value={Object.keys(p.assign).length} /></span></span>
                 </div>
-                {p.addons.map((a) => (
-                  <div
-                    key={a.id}
-                    className={`kit ${target === a.id ? 'on' : ''}`}
-                    onClick={() => {
-                      setTarget(a.id)
-                      if (!a.enabled) apply('addon-on', (d) => (d.addons.find((x) => x.id === a.id)!.enabled = true))
-                    }}
-                  >
-                    <span className="radio" title="Paint into this add-on" />
-                    <input className="kit-name" value={a.name} spellCheck={false} onChange={(e) => apply(`aname-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.name = e.target.value), false)} />
-                    <label className="switch" title="Show this add-on on the board" onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" checked={a.enabled} onChange={(e) => apply(`aen-${a.id}`, (d) => (d.addons.find((x) => x.id === a.id)!.enabled = e.target.checked))} />
-                      <i />
-                    </label>
-                    <span className="kit-end">
-                      <span className="count" title="Keys this add-on replaces"><Roll value={Object.keys(a.overrides).length} /></span>
-                      <button
-                        className="x"
-                        title="Delete add-on"
-                        aria-label="Delete add-on"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (target === a.id) setTarget('base')
-                          apply('rm-addon', (d) => (d.addons = d.addons.filter((x) => x.id !== a.id)))
-                        }}
-                      >
-                        <Icon name="x" size={14} />
-                      </button>
-                    </span>
-                    {a.note && <p className="note" title={a.note}>{a.note}</p>}
-                  </div>
-                ))}
+                {p.addons.map((a) => {
+                  const open = target === a.id
+                  const edit = (fn: (x: Proposal['addons'][number]) => void, kind: string, track = true) => apply(`${kind}-${a.id}`, (d) => fn(d.addons.find((x) => x.id === a.id)!), track)
+                  return (
+                    <div
+                      key={a.id}
+                      className={`kit ${open ? 'on' : ''}`}
+                      title={open ? undefined : 'Open to paint into this add-on'}
+                      onPointerEnter={() => setLitKit(a.id)}
+                      onPointerLeave={() => setLitKit(null)}
+                      onClick={() => {
+                        // one click opens it (and puts it on the board, since an open kit is always shown); another closes it
+                        setTarget(open ? 'base' : a.id)
+                        if (!open && !a.enabled) edit((x) => (x.enabled = true), 'aon')
+                      }}
+                    >
+                      <input
+                        className="kit-name"
+                        value={a.name}
+                        spellCheck={false}
+                        onClick={(e) => open && e.stopPropagation()}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && e.currentTarget.blur()}
+                        onChange={(e) => edit((x) => (x.name = e.target.value), 'aname', false)}
+                      />
+                      <label className="switch" title={a.enabled ? 'On the board. Switch off to hide it' : 'Switch on to see it on the board'} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={a.enabled}
+                          onChange={(e) => {
+                            const on = e.target.checked
+                            if (!on && open) setTarget('base')
+                            edit((x) => (x.enabled = on), 'aen')
+                          }}
+                        />
+                        <i />
+                      </label>
+                      <span className="kit-end">
+                        <span className="count" title="Keys this add-on replaces"><Roll value={Object.keys(a.overrides).length} /></span>
+                        <button
+                          className="x"
+                          title="Delete add-on"
+                          aria-label="Delete add-on"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (open) setTarget('base')
+                            apply('rm-addon', (d) => (d.addons = d.addons.filter((x) => x.id !== a.id)))
+                          }}
+                        >
+                          <Icon name="x" size={14} />
+                        </button>
+                      </span>
+                      {a.note && <p className="note" title={a.note}>{a.note}</p>}
+                      {open && (
+                        <p className="kit-open">
+                          Painting into this kit
+                          <button className="pillbtn" title="Back to painting the base kit (Esc)" onClick={(e) => { e.stopPropagation(); setTarget('base') }}>Done</button>
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
                 <button
                   className="textbtn"
                   onClick={() => {
@@ -576,8 +618,9 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
               {mid === 'flat' && (
-                <div className={`board-wrap ${litHex ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
+                <div className={`board-wrap ${litHex || litKeys.length ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
                   {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
+                  {!litHex && litKeys.length > 0 && <style>{`.board-wrap.lit .key${litKeys.map((k) => `:not([data-key="${k}"])`).join('')} { opacity: 0.22; }`}</style>}
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
                 </div>
               )}
