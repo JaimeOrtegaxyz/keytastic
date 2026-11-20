@@ -42,6 +42,9 @@ const TOOLS: [Tool, string][] = [
 const SHEET_REF = 18.25 + 0.84
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'keypix'
+/** A value as text with its object keys sorted, so two kits painted in a different order compare equal. */
+const canon = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
 
 export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; number?: number; jobs: Job[]; onJob: () => void; onChanged: () => void }) {
   const [p, setP] = useState<Proposal | null>(null)
@@ -65,6 +68,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [saved, setSaved] = useState(true)
   const [lit, setLit] = useState<string | null>(null) // the colour band under the pointer: the board shows only its caps
   const [naming, setNaming] = useState<string | null>(null) // the name being typed for a new version
+  const [asking, setAsking] = useState<string | null>(null) // the version whose restore is waiting for an answer
   const [fresh, setFresh] = useState(false) // a refined design has just arrived: its caps fill in
   const dock = useProximity<HTMLDivElement>('button', 76)
   const [editingConcept, setEditingConcept] = useState(false)
@@ -318,6 +322,21 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     const name = naming?.trim()
     if (name) apply('snap', (d) => d.snapshots.unshift({ id: uid('s_'), name, at: new Date().toISOString(), state: kitState(d) }), false)
     setNaming(null)
+  }
+  /** Puts a saved version back on the board. `keep` saves what is on the board as a version of its own first. */
+  const restore = (s: Proposal['snapshots'][number], keep = false) => {
+    apply(`restore-${s.id}-${Date.now()}`, (d) => {
+      if (keep) d.snapshots.unshift({ id: uid('s_'), name: `Version ${d.snapshots.length + 1}`, at: new Date().toISOString(), state: kitState(d) })
+      Object.assign(d, structuredClone(s.state) as KitState)
+    })
+    setAsking(null)
+  }
+  // work that is in no saved version would only survive a restore in the undo stack, so that restore asks first
+  const pickVersion = (s: Proposal['snapshots'][number]) => {
+    if (asking === s.id) return setAsking(null)
+    const now = canon(kitState(p))
+    if (p.snapshots.some((x) => canon(kitState(x.state)) === now)) restore(s)
+    else setAsking(s.id)
   }
   // the drawing carries a margin for the case's shadow; the board is sized by the case itself, so its edges meet the poster's margins
   const boardSize = svgSize(layout.id, { unit: 60, quality: 'full', room: true })
@@ -625,15 +644,25 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               )}
               {!p.snapshots.length && naming === null && <p className="small dim">Save a named version before a big change and restore it any time.</p>}
               {p.snapshots.map((s) => (
-                <div key={s.id} className="snap">
-                  <button className="snap-thumb" title="Restore this version" onClick={() => apply(`restore-${s.id}-${Date.now()}`, (d) => Object.assign(d, structuredClone(s.state) as KitState))}>
+                <div key={s.id} className="snap" onPointerLeave={(e) => e.pointerType === 'mouse' && setAsking(null)} onKeyDown={(e) => e.key === 'Escape' && setAsking(null)}>
+                  <button className="snap-thumb" title="Restore this version" onClick={() => pickVersion(s)}>
                     <Thumb kit={s.state} layoutId={layout.id} />
                   </button>
-                  <div>
-                    <b>{s.name}</b>
-                    <span>{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                  </div>
-                  <button className="x" title="Delete version" aria-label="Delete version" onClick={() => apply('rm-snap', (d) => (d.snapshots = d.snapshots.filter((x) => x.id !== s.id)), false)}><Icon name="x" size={14} /></button>
+                  {asking === s.id ? (
+                    <div className="snap-ask">
+                      <b>Replace your changes?</b>
+                      <div>
+                        <button className="pillbtn" title="Save what is on the board as a new version, then restore this one" onClick={() => restore(s, true)}>Save first</button>
+                        <button className="pillbtn" title="Restore this version over what is on the board (Undo brings it back)" onClick={() => restore(s)}>Replace</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <b>{s.name}</b>
+                      <span>{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                    </div>
+                  )}
+                  {asking !== s.id && <button className="x" title="Delete version" aria-label="Delete version" onClick={() => apply('rm-snap', (d) => (d.snapshots = d.snapshots.filter((x) => x.id !== s.id)), false)}><Icon name="x" size={14} /></button>}
                 </div>
               ))}
             </section>

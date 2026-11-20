@@ -476,6 +476,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .snap-thumb:hover { outline-color: var(--ink); }
 .snap b { display: block; font-size: 13.5px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .snap span { font-size: 11.5px; font-weight: 500; color: var(--grey); }
+/* restoring over work that is in no saved version asks first, in the row itself */
+.snap-ask > div { display: flex; gap: 6px; margin-top: 4px; }
+.snap-ask .pillbtn { padding: 4px 10px; }
 /* naming a version happens in the rail, not in a system dialog */
 .naming { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; }
 .naming .field { flex: 1 1 0; min-width: 0; }
