@@ -1,8 +1,5 @@
 node_modules
 dist
-data/uploads
-data/tmp
-data/trash
-data/logs
+# everything made with the app (proposals, settings, uploads, logs) stays on this machine
+data/
 .DS_Store
-data/daily-state.json
