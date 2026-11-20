@@ -50,8 +50,12 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [view, setView] = useState<View>('flat')
   const [legends, setLegends] = useState(true)
   const [mirror, setMirror] = useState(false)
-  const [exposure, setExposure] = useState(() => Number(localStorage.getItem('kp.exposure')) || 1)
-  useEffect(() => localStorage.setItem('kp.exposure', String(exposure)), [exposure])
+  // 0 to 100: exposure up to the middle, then a fill that lifts the darks and leaves the whites alone (see Board3D)
+  const [light, setLight] = useState(() => {
+    const saved = localStorage.getItem('kp.light')
+    return saved === null || isNaN(Number(saved)) ? 50 : Math.min(100, Math.max(0, Number(saved)))
+  })
+  useEffect(() => localStorage.setItem('kp.light', String(light)), [light])
   const [brush, setBrush] = useState('')
   const [tool, setTool] = useState<Tool>('paint')
   const [target, setTarget] = useState('base') // 'base' or an add-on id
@@ -485,7 +489,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
                 </div>
               )}
-              {view === '3d' && <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} exposure={exposure} />}
+              {view === '3d' && <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} />}
               {view === 'all' && (
                 <div className="all">
                   {LAYOUTS.map((l, i) => (
@@ -521,8 +525,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 ) : view === '3d' ? (
                   <div className="light" title="Scene brightness">
                     Light
-                    <BarSlider label="Scene brightness" value={exposure} min={0.5} max={1.6} step={0.05} bars={23} onChange={setExposure} format={(v) => `${Math.round(v * 100)}%`} />
-                    <Roll className="light-n" value={Math.round(exposure * 100)} />
+                    <BarSlider label="Scene brightness" value={light} min={0} max={100} step={5} bars={21} onChange={setLight} format={(v) => `${Math.round(v)}%`} />
+                    <Roll className="light-n" value={Math.round(light)} />
                   </div>
                 ) : (
                   <span />

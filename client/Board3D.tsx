@@ -184,6 +184,27 @@ function grainTexture(): THREE.Texture {
   return grain
 }
 
+// ---------- light ----------
+// The light slider is two controls end to end. Up to its middle it is exposure. Past the middle exposure stops
+// where it is and a fill takes over: every pixel is scaled by 1 + fill * (1 - v)^2, v being its brightest channel.
+// Darks and mids come up, a white barely moves (and can never pass 1), black stays black, hue and saturation hold.
+const KNEE = 1.25 // the exposure the middle of the slider gives, and the most there is
+const DIM = 0.5 // the exposure at the bottom of the slider
+const FILL = 1.8 // the fill at the top: mid grey comes up about a stop
+// three has one tone-mapping uniform, so it carries both: up to KNEE it is the exposure, anything over is the fill
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `vec3 CustomToneMapping( vec3 color ) {
+	float e = min( toneMappingExposure, ${KNEE.toFixed(3)} );
+	float fill = max( toneMappingExposure - ${KNEE.toFixed(3)}, 0.0 ) * ${FILL.toFixed(3)};
+	color = NeutralToneMapping( color * ( e / toneMappingExposure ) ); // it multiplies by the uniform itself
+	float v = clamp( max( color.r, max( color.g, color.b ) ), 0.0, 1.0 );
+	return color * ( 1.0 + fill * ( 1.0 - v ) * ( 1.0 - v ) );
+}`,
+)
+/** Slider position (0 to 100, 50 in the middle) to the value the tone mapper reads. */
+const lightUniform = (light: number) => (light <= 50 ? DIM + (KNEE - DIM) * (light / 50) : KNEE + (light - 50) / 50)
+
 /** A photo-studio surround baked into an environment map: big overhead softbox, strip lights, dark room. */
 function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const s = new THREE.Scene()
@@ -505,7 +526,7 @@ function disposeBoard(g: THREE.Group) {
   })
 }
 
-export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; exposure?: number }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50 }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number }) {
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
@@ -517,8 +538,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFShadowMap
-    // neutral tone mapping keeps colourway hues true instead of bleaching them
-    renderer.toneMapping = THREE.NeutralToneMapping
+    // neutral tone mapping keeps colourway hues true instead of bleaching them; the custom one is it, plus the fill
+    renderer.toneMapping = THREE.CustomToneMapping
     el.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
     const env = studioEnvironment(renderer)
@@ -619,8 +640,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
   }, [backdrop])
 
   useEffect(() => {
-    if (ctx.current) ctx.current.renderer.toneMappingExposure = exposure
-  }, [exposure])
+    if (ctx.current) ctx.current.renderer.toneMappingExposure = lightUniform(light)
+  }, [light])
 
   return <div className="board3d" ref={host} />
 }
