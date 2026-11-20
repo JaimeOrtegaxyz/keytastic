@@ -518,18 +518,18 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                       </label>
                       <span className="kit-end">
                         <span className="count" title="Keys this add-on replaces"><Roll value={Object.keys(a.overrides).length} /></span>
-                        <button
-                          className="x"
-                          title="Delete add-on"
-                          aria-label="Delete add-on"
-                          onClick={(e) => {
-                            e.stopPropagation()
+                        <Confirm
+                          className="kit-x"
+                          icon="x"
+                          size={14}
+                          tip={false}
+                          label="Delete add-on"
+                          question="Delete?"
+                          onConfirm={() => {
                             if (open) setTarget('base')
                             apply('rm-addon', (d) => (d.addons = d.addons.filter((x) => x.id !== a.id)))
                           }}
-                        >
-                          <Icon name="x" size={14} />
-                        </button>
+                        />
                       </span>
                       {a.note && <p className="note" title={a.note}>{a.note}</p>}
                       {open && (

@@ -349,9 +349,14 @@ details[open] > summary[data-tip]::after { display: none; }
 /* the last slot of a kit row holds its key count, and its delete button while the row is hovered */
 .kit-end { display: grid; place-items: center; min-width: 22px; flex: none; }
 .kit-end > * { grid-area: 1 / 1; transition: opacity 0.12s; }
-.kit-end .x { opacity: 0; }
-.kit:hover .kit-end .x, .kit-end .x:focus-visible { opacity: 1; }
-.kit:hover .kit-end .count:not(:only-child) { opacity: 0; }
+/* the count and the delete button share one spot. The count's rolling digits are positioned, so even faded out they
+   would lie over the button and take its clicks: the button is lifted above them, and the faded count lets clicks through */
+.kit-end .confirm.kit-x { position: relative; z-index: 1; height: 22px; min-width: 22px; padding: 0 4px; border: 0; font-size: 12px; color: var(--grey); opacity: 0; }
+.kit:hover .kit-end .confirm.kit-x, .kit-end .confirm.kit-x:focus-visible, .kit-end .confirm.kit-x.armed { opacity: 1; }
+.kit-end .confirm.kit-x:hover { color: var(--hot); }
+.kit-end .confirm.kit-x.armed { padding: 0 9px 0 6px; color: #fff; }
+.kit-end .confirm.kit-x.armed span { margin-left: 4px; }
+.kit:hover .kit-end .count:not(:only-child), .kit-end:has(.armed) .count { opacity: 0; pointer-events: none; }
 .kit .note { flex-basis: 100%; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kit.on .note { white-space: normal; }
 .kit .kit-open { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 0; font-size: 12px; font-weight: 700; }
