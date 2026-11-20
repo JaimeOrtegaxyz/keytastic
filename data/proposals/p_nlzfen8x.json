@@ -82,13 +82,10 @@
   "end": "d",
   "pgdn": "d",
   "caps": "d",
-  "enter": "d",
   "lshift": "d",
-  "rshift": "d",
   "lctrl": "d",
   "lmeta": "d",
   "fn": "d",
-  "rctrl": "d",
   "g": "d",
   "j": "d",
   "w": "o",
@@ -106,14 +103,18 @@
   "rmeta": "l",
   "z": "l",
   "slash": "l",
-  "home": "l"
+  "home": "l",
+  "rctrl": "d",
+  "rshift": "d",
+  "enter": "d",
+  "lmeta_15": "d"
  },
  "addons": [
   {
    "id": "a_ep8b0fud",
    "name": "Red-Eye",
    "note": "swaps the orange irises for the vivid red of a red-eyed tree frog",
-   "enabled": true,
+   "enabled": false,
    "overrides": {
     "0": "r",
     "2": "r",
@@ -155,7 +156,7 @@
  "name": "Ribbit Grin",
  "concept": "A wide frog face: orange eyes three keys wide on 2-3-4 over W-E-R and 0-minus-equal over O-P-[, with black slit pupils on 3/E and minus/P, bulging above the leaf-green head into a dark number row; deep green nostril dots on G and J; a pale lime grin across left Alt, Space, right Alt and right Meta, turned up at Z and slash; dark green modifiers form the cheeks and jawline. Beyond the 60% block, the F row adds leaf-green eyelid bumps (F1-F3, F8-F10) on a dark brow, the nav cluster is dark pond water with a lime firefly on Home and a leaf-green foot on the arrows, and the numpad is a lily pad with a black fly on np5.",
  "createdAt": "2026-11-18T21:15:50.058Z",
- "updatedAt": "2026-11-20T02:05:20.613Z",
+ "updatedAt": "2026-11-20T02:36:02.827Z",
  "source": {
   "kind": "daily",
   "prompt": "Wide-Mouth Frog. A frog's face filling the whole board: two oversized bulging eyes with slit pupils rising from the number and top alpha rows, and tiny nostril dots in the centre of the home row. Palette of leaf green, a pale lime belly tone, black pupils and one warm orange accent for the eyes. The spacebar is the long, flat grin in the pale belly colour, and the wide modifiers either side (Shift, Caps, Enter) become darker green cheeks and jawline that frame the mouth.",
