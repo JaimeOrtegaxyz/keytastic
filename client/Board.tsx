@@ -2,7 +2,15 @@ import { useMemo, useRef, useState } from 'react'
 import type { KitState } from '../shared/model.ts'
 import { renderSVG } from '../shared/svg.ts'
 
-const keyAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest('[data-key]') as HTMLElement | null)?.dataset.key ?? null
+/** The key under a point. Looks through anything drawn over the caps (grain, legends). */
+function keyAt(x: number, y: number): string | null {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const key = (el.closest('[data-key]') as HTMLElement | null)?.dataset.key
+    if (key) return key
+    if (el.classList.contains('board')) break
+  }
+  return null
+}
 
 /** Flat, paintable keyboard. Click or drag across keys; the parent decides what a touch does. */
 export function Board(props: {

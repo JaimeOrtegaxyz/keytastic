@@ -278,7 +278,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   out.push(`<g opacity="${full ? '.4' : '.5'}">${all(0.5, '#000', 0.5, 2.2)}</g>`)
   out.push(caps.join(''))
   out.push('</g>')
-  if (full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22"/>`)
+  if (full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
   out.push('</g></svg>')
   return out.join('')
 }
