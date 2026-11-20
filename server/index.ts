@@ -88,7 +88,8 @@ app.post('/api/proposals/:id/refine', (req, res) => {
   const p = getProposal(req.params.id)
   const instruction = String(req.body?.instruction ?? '').trim()
   if (!p || !instruction) return res.status(400).json({ error: 'need a proposal and an instruction' })
-  res.json(startJob('refine', `${p.name}: ${instruction.slice(0, 50)}`, async (log) => [await refine(p, instruction, log)]))
+  // `layout`: the one on screen in the editor; it joins the render the model reviews
+  res.json(startJob('refine', `${p.name}: ${instruction.slice(0, 50)}`, async (log) => [await refine(p, instruction, log, String(req.body?.layout ?? ''))]))
 })
 
 // ---- settings and the daily scout ----

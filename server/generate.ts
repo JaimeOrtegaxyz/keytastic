@@ -169,10 +169,13 @@ export async function generate(input: GenerateInput, log: Log): Promise<Proposal
   return ok.map((r) => r.p)
 }
 
-/** Apply a natural-language change to an existing proposal; the previous state becomes a snapshot. */
-export async function refine(p: Proposal, instruction: string, log: Log): Promise<Proposal> {
+/**
+ * Apply a natural-language change to an existing proposal; the previous state becomes a snapshot.
+ * `view` is the layout the request was made on: it is added to the render the model looks at.
+ */
+export async function refine(p: Proposal, instruction: string, log: Log, view?: string): Promise<Proposal> {
   log('rendering the current design…')
-  const image = renderPng(p, p.focus)
+  const image = renderPng(p, view && LAYOUT_BY_ID[view] ? view : p.focus)
   const r = parseJson<{ notes?: string; design?: RawDesign }>(
     await runClaude(refinePrompt({ instruction, focus: p.focus, design: kitToRaw(p), image }), { read: true }),
   )
