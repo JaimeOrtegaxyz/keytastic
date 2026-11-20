@@ -163,7 +163,9 @@ function legendSvg(label: string, x: number, y: number, w: number, color: string
   const tx = x + SIDE + 7
   const text = (s: string, ty: number, size: number, weight = 600) =>
     `<text x="${n(tx)}" y="${n(ty)}" font-size="${n(size)}" font-weight="${weight}" fill="${color}" fill-opacity=".93">${esc(s)}</text>`
-  if (lines.length === 2) return text(lines[0], y + 38, 21) + text(lines[1], y + 66, 21)
+  // the top face runs from y + 2.5 to y + 69.5: both lines sit inside it with the same margin above and below,
+  // the way the 3D caps carry them (the lower one used to rest on the front edge)
+  if (lines.length === 2) return text(lines[0], y + 29, 21) + text(lines[1], y + 57, 21)
   const s = lines[0]
   if (s.length === 1) return text(s, y + 49, /[A-Z]/.test(s) ? 33 : 29, 700)
   const size = Math.min(19, ((w * U - 2 * SIDE - 12) / (s.length * 0.58)))
