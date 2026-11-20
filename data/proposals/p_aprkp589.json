@@ -34,6 +34,13 @@
    "hex": "#4f8a4b",
    "legend": "#3a6b38",
    "showLegend": true
+  },
+  {
+   "id": "c66vlfgwe",
+   "name": "Color 6",
+   "hex": "#8a8f98",
+   "legend": "#f4f2ec",
+   "showLegend": true
   }
  ],
  "base": "c",
@@ -108,7 +115,7 @@
    "id": "a_olzvtepm",
    "name": "Leaves",
    "note": "single green leaves tucked beside the blooms: 5 and 9 next to the amber rosettes, V and M under the red one",
-   "enabled": false,
+   "enabled": true,
    "overrides": {
     "5": "g",
     "9": "g",
@@ -122,7 +129,7 @@
  "name": "Ditsy",
  "concept": "The flower as a repeat print of rosettes that use the stagger as a hex grid: a red one around a blue H, amber ones around blue E and P, two red half-blooms cut off by the bottom edge (shifts and corner modifiers, blue centres on left meta and fn), and the print continuing off the main block with an amber ring around Home, a red half-bloom on the arrows and a red slice on F5-F7 at the top edge.",
  "createdAt": "2026-11-19T02:23:19.191Z",
- "updatedAt": "2026-11-19T03:12:34.205Z",
+ "updatedAt": "2026-11-20T02:02:08.057Z",
  "source": {
   "kind": "image",
   "image": "/uploads/up_xf4c9yfc.jpg"

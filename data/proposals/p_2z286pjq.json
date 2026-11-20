@@ -113,7 +113,7 @@
    "id": "a_82sbxw6i",
    "name": "Mixtape",
    "note": "swaps the top of the cassette for an orange hand-labelled mixtape",
-   "enabled": true,
+   "enabled": false,
    "overrides": {
     "t": "o",
     "y": "o",
@@ -139,7 +139,7 @@
  "name": "Side A",
  "concept": "A front-on 80s boombox: two silver hexagonal speaker rings with red dust caps on S and ; (rings W/E, A/D, Z/X and P/[, L/', ./) floating on a charcoal body, an ivory cassette between them (T-Y-U-I and V-B-N-M bars, silver reel hubs on G and J, dark window on H), a centred strip of silver transport buttons on 5-9 with a red record key on 7, silver handle posts on Esc/`/1 and Backspace, a chrome spacebar trim bar, and charcoal wide modifiers as the body corners; the F row adds the carry handle, the nav cluster a diagonal antenna (Del-Home-Pause) and the numpad a satellite woofer.",
  "createdAt": "2026-11-18T21:29:58.787Z",
- "updatedAt": "2026-11-19T00:35:39.958Z",
+ "updatedAt": "2026-11-19T23:17:22.270Z",
  "source": {
   "kind": "daily",
   "prompt": "Boombox. A front-on 80s portable stereo: two big round speaker cones, one on each half of the alphas, with a small cassette window and tape reels in the centre and the number row as a strip of buttons and a tuner dial. Palette of charcoal body, silver-grey trim, and a single hot red or orange accent for the speaker centres and the record button. The spacebar is the chrome cassette door or bottom trim bar, and the wide modifiers form the chunky body corners and the handle ends on the top row."

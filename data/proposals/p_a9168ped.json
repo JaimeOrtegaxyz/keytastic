@@ -1,0 +1,135 @@
+{
+ "colors": [
+  {
+   "id": "i",
+   "name": "Deep Indigo",
+   "hex": "#262a5c",
+   "legend": "#5c61a6",
+   "showLegend": true
+  },
+  {
+   "id": "c",
+   "name": "Coral",
+   "hex": "#ee6f5e",
+   "legend": "#b9483f",
+   "showLegend": true
+  },
+  {
+   "id": "a",
+   "name": "Apricot",
+   "hex": "#f7b27a",
+   "legend": "#cc7f45",
+   "showLegend": true
+  },
+  {
+   "id": "s",
+   "name": "Cream",
+   "hex": "#fbefcf",
+   "legend": "#e6c795",
+   "showLegend": true
+  }
+ ],
+ "base": "i",
+ "assign": {
+  "0": "c",
+  "1": "c",
+  "2": "c",
+  "3": "c",
+  "4": "c",
+  "5": "c",
+  "6": "c",
+  "7": "c",
+  "8": "c",
+  "9": "c",
+  "f1": "c",
+  "f2": "c",
+  "f3": "c",
+  "f4": "c",
+  "f5": "c",
+  "f6": "c",
+  "f7": "c",
+  "f8": "c",
+  "f9": "c",
+  "f10": "c",
+  "f11": "c",
+  "f12": "c",
+  "minus": "c",
+  "equal": "c",
+  "q": "a",
+  "w": "a",
+  "e": "a",
+  "o": "a",
+  "p": "a",
+  "lbracket": "a",
+  "a": "a",
+  "s": "a",
+  "semicolon": "a",
+  "quote": "a",
+  "r": "s",
+  "t": "s",
+  "y": "s",
+  "u": "s",
+  "i": "s",
+  "d": "s",
+  "f": "s",
+  "g": "s",
+  "h": "s",
+  "j": "s",
+  "k": "s",
+  "l": "s",
+  "space": "s"
+ },
+ "addons": [
+  {
+   "id": "a_qjty0tyj",
+   "name": "Going Under",
+   "note": "the dome sinks: the sun's top row turns to apricot sky, leaving a thin cream sliver on the horizon",
+   "enabled": false,
+   "overrides": {
+    "r": "a",
+    "t": "a",
+    "y": "a",
+    "u": "a",
+    "i": "a"
+   }
+  },
+  {
+   "id": "a_121oy809",
+   "name": "Shimmer",
+   "note": "apricot glints on the water directly under the sun, linking it to the spacebar reflection",
+   "enabled": false,
+   "overrides": {
+    "v": "a",
+    "b": "a",
+    "n": "a",
+    "m": "a"
+   }
+  },
+  {
+   "id": "a_cvra9hun",
+   "name": "First Star",
+   "note": "a single cream star in the coral sky beside the left headland",
+   "enabled": false,
+   "overrides": {
+    "2": "s"
+   }
+  }
+ ],
+ "caseColor": "#1b1d3a",
+ "id": "p_a9168ped",
+ "name": "Last Light",
+ "concept": "A fat, squashed cream sun sinks into the sea (D-L on the home row with an R-I dome above), under a coral number-row band and an apricot tab-row band; the indigo shift row is the horizon water, Esc/Grave/Tab/Caps/Shift and Backspace/Backslash/Enter/Shift step outward into dark headlands on both edges, the nav cluster extends the right headland, and the cream spacebar is the reflection streak.",
+ "createdAt": "2026-11-19T23:22:52.773Z",
+ "updatedAt": "2026-11-19T23:26:33.786Z",
+ "source": {
+  "kind": "daily",
+  "prompt": "Last Light. A sun sinking into the sea: a fat half-disc sun centred on the home row, with two flat sky bands above it and a dark water band below the horizon line. Exaggerate the sun so it is oversized and slightly squashed, and let the wide keys (Tab, Caps, Shift, Enter, Backspace) form dark headland silhouettes framing both edges, with the spacebar as one long glowing reflection streak on the water. Palette: deep indigo water and headlands, coral and apricot sky, cream sun and reflection.",
+  "image": "/uploads/web_e8gi5xyr.jpg",
+  "credit": "Rapanui Rock during sunset, Sumner, Christchurch, New Zealand.jpg (Wikimedia Commons)",
+  "creditUrl": "https://commons.wikimedia.org/wiki/File:Rapanui_Rock_during_sunset,_Sumner,_Christchurch,_New_Zealand.jpg"
+ },
+ "starred": false,
+ "seen": true,
+ "focus": "tkl",
+ "snapshots": []
+}
