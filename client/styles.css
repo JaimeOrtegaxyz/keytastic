@@ -98,11 +98,12 @@ details[open] > summary[data-tip]::after { display: none; }
 /* ---------- the control kit ---------- */
 /* rolling numbers: each digit is a window on a column of digits that slides to the new one */
 .roll { position: relative; display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; }
-.roll-d { position: relative; overflow: hidden; padding: 0 0.1em; margin: 0 -0.1em; }
+/* each cell is taller than its line, so a tight line-height never shaves the top or the bowl off a digit */
+.roll-d { position: relative; overflow: hidden; padding: 0.14em 0.1em; margin: -0.14em -0.1em; }
 .roll-0 { visibility: hidden; }
 .roll-col { position: absolute; left: 0.1em; top: 0; display: flex; flex-direction: column; transform: translateY(calc(var(--row) * -100% / 14)); transition: transform 0.53s var(--count) calc(var(--i, 0) * 45ms); }
 .roll-col.still { transition: none; }
-.roll-col > span { display: block; }
+.roll-col > span { display: block; padding: 0.14em 0; }
 
 /* layout dial: one tall tick per layout on a tape of short ones, a gap between families. Ticks up to the
    layout on show are dark, like the filled part of a slider, and every tick rises toward the pointer (--p).
@@ -224,7 +225,7 @@ details[open] > summary[data-tip]::after { display: none; }
 .gallery { max-width: 1680px; margin: 0 auto; padding: 14px 32px 90px; }
 .composer { background: #fff; border-radius: 30px; padding: 26px 28px 20px; outline: 2px dashed transparent; outline-offset: -8px; transition: outline-color 0.15s; }
 .composer.over { outline-color: var(--ink); }
-.composer textarea { display: block; width: 100%; border: 0; outline: 0; resize: none; background: none; font-size: clamp(22px, 2.4vw, 32px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.12; padding: 0; }
+.composer textarea { display: block; width: 100%; border: 0; outline: 0; resize: none; background: none; font-size: clamp(22px, 2.4vw, 32px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.12; padding: 0 0 0.08em; }
 .composer textarea::placeholder { color: #bcc3cc; }
 .composer-row { display: flex; align-items: center; gap: 16px; min-width: 0; margin-top: 14px; }
 .sentence { display: inline-flex; align-items: center; gap: 10px; flex: none; color: var(--grey); font-weight: 700; font-size: 15px; letter-spacing: -0.02em; white-space: nowrap; }
