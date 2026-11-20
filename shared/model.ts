@@ -47,6 +47,7 @@ export type Proposal = KitState & {
   seen: boolean
   focus: string // layout the idea was composed for
   backdrop?: string // stage / card colour; unset = picked from the palette
+  surface?: 'wood' | 'steel' | 'concrete' // what the board stands on in the 3D view; unset = the plain backdrop colour
   lighting?: 'studio' | 'highkey' | 'octabox' | 'strips' // the 3D view's lighting; unset = studio
   snapshots: Snapshot[]
 }

@@ -8,6 +8,7 @@ import polygonClipping from 'polygon-clipping'
 import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
 import { colorOf, type KitState } from '../shared/model.ts'
 import { HOMING, shade } from '../shared/svg.ts'
+import { SURFACE, surfaceUrl, type SurfaceId } from './surfaces.ts'
 
 // Scene units: 1 = 1u (19.05 mm). Cherry-like sculpt: top rows lean toward the typist, bottom rows away.
 const HEIGHT = { 1: 0.5, 2: 0.42, 3: 0.39, 4: 0.45 } as const
@@ -25,6 +26,7 @@ const CASE_TOP = 0.27 // top deck height, local to the board
 const CASE_FRONT = 0.8 // case thickness at its front edge
 const WELL = 0.06 // clearance between the keys and the well walls
 const PLATE_TOP = CAP_Y - 0.015
+const FLOOR_R = 300 // the floor is a disc this wide around the origin; fog hides its edge
 const CASE_R = 0.32 // corner radius of the case, seen from above
 // The USB-C port: a pill-shaped cutout in the back wall with the connector's metal shell set back inside it.
 // Not to scale (the real opening is smaller); sized to read as a port from where the camera usually sits.
@@ -749,14 +751,14 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'studio', shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'studio', surface: surfaceId = null, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; surface?: SurfaceId | null; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
   const blurNow = useRef(blur) // 0 is off
   const ready = useRef(onReady)
   ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean; rig: Rig; envs: Map<LightingId, THREE.Texture> } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean; rig: Rig; envs: Map<LightingId, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
     const el = host.current!
@@ -784,7 +786,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     light.shadow.normalBias = 0.015
     light.shadow.radius = 2
     scene.add(light, light.target)
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(300, 48), new THREE.MeshStandardMaterial({ color: '#d3d8df', roughness: 0.92, metalness: 0 }))
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 48), new THREE.MeshStandardMaterial({ color: '#d3d8df', roughness: 0.92, metalness: 0 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.y = FLOOR_Y
     ground.receiveShadow = true
@@ -795,7 +797,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     contact.position.y = FLOOR_Y + 0.002
     contact.renderOrder = 1
     scene.add(contact)
-    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true, rig: RIGS.studio, envs }
+    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true, rig: RIGS.studio, envs, tile: null }
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
       if (!w || !h) return
@@ -957,6 +959,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       dot.remove()
       if (ctx.current?.board) disposeBoard(ctx.current.board)
       for (const e of envs.values()) e.dispose()
+      for (const t of ctx.current?.tile?.maps ?? []) t.dispose()
       renderer.dispose()
       el.removeChild(renderer.domElement)
       ctx.current = null
@@ -1041,15 +1044,57 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     }
   }, [lighting])
 
+  // What the board stands on. Plain: a seamless sweep, the floor is the backdrop colour and fades into it toward the
+  // horizon. With a surface: its scanned maps repeat across the floor at their real size, and it fades into its own
+  // tone instead. The maps are fetched when the surface is chosen; until they arrive the floor stays as it was.
   useEffect(() => {
     const c = ctx.current
     if (!c) return
-    // a seamless sweep: the floor is the backdrop colour and fades into it toward the horizon
-    c.scene.background = new THREE.Color(backdrop)
-    c.scene.fog = new THREE.Fog(backdrop, 90, 260)
-    ;(c.ground.material as THREE.MeshStandardMaterial).color.set(backdrop)
-    c.stale = true
-  }, [backdrop])
+    const floor = c.ground.material as THREE.MeshStandardMaterial
+    const lay = (maps: THREE.Texture[] | null) => {
+      const s = maps && surfaceId ? SURFACE[surfaceId] : null
+      if (c.tile && c.tile.maps !== maps) for (const t of c.tile.maps) t.dispose() // only the surface in use is kept
+      c.tile = maps && surfaceId ? { id: surfaceId, maps } : null
+      const far = s ? s.fade : backdrop
+      c.scene.background = new THREE.Color(far)
+      c.scene.fog = new THREE.Fog(far, 90, 260)
+      floor.color.set(s ? '#ffffff' : backdrop)
+      floor.map = maps?.[0] ?? null
+      floor.normalMap = maps?.[1] ?? null
+      floor.roughnessMap = maps?.[2] ?? null
+      floor.normalScale.setScalar(s?.relief ?? 1)
+      floor.roughness = s?.roughness ?? 0.92
+      floor.metalness = s?.metalness ?? 0
+      floor.needsUpdate = true
+      c.stale = true
+    }
+    if (!surfaceId) return lay(null)
+    if (c.tile?.id === surfaceId) return lay(c.tile.maps) // the backdrop changed under a surface already laid
+    const s = SURFACE[surfaceId]
+    let live = true
+    const loader = new THREE.TextureLoader()
+    Promise.all(
+      (['color', 'normal', 'rough'] as const).map(async (name) => {
+        const t = await loader.loadAsync(surfaceUrl(surfaceId, name))
+        t.wrapS = t.wrapT = THREE.RepeatWrapping
+        t.repeat.set((2 * FLOOR_R) / s.size[0], (2 * FLOOR_R) / s.size[1])
+        t.rotation = s.turn ? Math.PI / 2 : 0
+        t.colorSpace = name === 'color' ? THREE.SRGBColorSpace : THREE.NoColorSpace
+        t.anisotropy = c.renderer.capabilities.getMaxAnisotropy() // the floor is mostly seen at a slant
+        return t
+      }),
+    ).then(
+      (maps) => {
+        // chosen again, or the view closed, while these were on their way
+        if (live && ctx.current === c) lay(maps)
+        else for (const t of maps) t.dispose()
+      },
+      (e) => console.error('surface', surfaceId, e),
+    )
+    return () => {
+      live = false
+    }
+  }, [backdrop, surfaceId])
 
   useEffect(() => {
     if (!ctx.current) return

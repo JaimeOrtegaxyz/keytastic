@@ -6,6 +6,7 @@ import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
 import { Board3D, LIGHTINGS, type Shoot } from './Board3D.tsx'
+import { SURFACES } from './surfaces.ts'
 import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
@@ -577,8 +578,9 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
               <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#dae0e7'), false)}>Neutral</button>
             </div>
-            {/* this only shows in the 3D view, so choosing one goes there */}
+            {/* the two below only show in the 3D view, so choosing one goes there */}
             <div className="dabs">
+              <Pick label="Surface" title="What the board stands on in the 3D view" value={p.surface ?? 'plain'} options={[{ id: 'plain', name: 'Plain' }, ...SURFACES]} onPick={(id) => scene((d) => (id === 'plain' ? delete d.surface : (d.surface = id)))} />
               <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'studio'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
             </div>
           </section>
@@ -624,7 +626,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
