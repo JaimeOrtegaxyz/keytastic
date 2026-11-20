@@ -568,7 +568,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 ) : (
                   <span />
                 )}
-                <button className={`toggle ${legends ? 'on' : ''}`} data-tip="Legends · L" onClick={() => setLegends(!legends)}><Icon name="type" size={15} /> Legends</button>
+                <button className={`toggle ${legends ? 'on' : ''}`} data-tip="Legends · L" onClick={() => setLegends(!legends)}>Legends</button>
               </div>
               <p className="hint">
                 {view === '3d' ? (

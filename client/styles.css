@@ -439,7 +439,8 @@ details[open] > summary[data-tip]::after { display: none; }
 .seg button { height: 30px; border: 0; background: none; color: inherit; font-weight: 700; font-size: 13px; letter-spacing: -0.01em; padding: 0 14px; border-radius: 99px; opacity: 0.6; white-space: nowrap; transition: opacity 0.15s; }
 .seg button:hover { opacity: 1; }
 .seg button.on { background: var(--chip); color: var(--bg); opacity: 1; }
-.toggle { display: inline-flex; align-items: center; gap: 6px; height: 38px; border: 0; border-radius: 99px; padding: 0 15px; font-weight: 700; font-size: 13px; white-space: nowrap; color: inherit; background: color-mix(in srgb, currentColor 10%, transparent); opacity: 0.6; transition: opacity 0.15s; }
+/* a plain word in a pill: the dark chip when on, a dim tint when off */
+.toggle { display: inline-flex; align-items: center; height: 38px; border: 0; border-radius: 99px; padding: 0 15px; font-weight: 700; font-size: 13px; white-space: nowrap; color: inherit; background: color-mix(in srgb, currentColor 10%, transparent); opacity: 0.6; transition: opacity 0.15s; }
 .toggle:hover { opacity: 1; }
 .toggle.on { background: var(--chip); color: var(--bg); opacity: 1; }
 /* the controls under the board sit in the poster's own colour, so the board stays the darkest thing on it:
