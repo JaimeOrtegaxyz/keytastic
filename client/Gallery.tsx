@@ -209,12 +209,8 @@ function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; n
       <div className="card-foot">
         <b>{p.name}</b>
         <p>{p.concept}</p>
-        <div className="strip-row" onPointerLeave={() => setLit(null)}>
-          <div className="strip">
-            {used.map((c) => (
-              <i key={c.id} className={lit && lit !== c.id ? 'off' : ''} style={{ flexGrow: stats.perColor[c.id], background: c.hex }} onPointerEnter={() => setLit(c.id)} />
-            ))}
-          </div>
+        {/* the count reads above the strip, on the text column: a line of small type does not sit in the round corner */}
+        <div className="strip-row">
           <span>
             {litColor ? (
               <>{litColor.name} · <Roll value={stats.perColor[litColor.id]} /></>
@@ -222,6 +218,11 @@ function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; n
               <><Roll value={used.length} /> colors{p.addons.length > 0 && ` · +${p.addons.length} add-on${p.addons.length > 1 ? 's' : ''}`}</>
             )}
           </span>
+          <div className="strip" onPointerLeave={() => setLit(null)}>
+            {used.map((c) => (
+              <i key={c.id} className={lit && lit !== c.id ? 'off' : ''} style={{ flexGrow: stats.perColor[c.id], background: c.hex }} onPointerEnter={() => setLit(c.id)} />
+            ))}
+          </div>
         </div>
       </div>
     </a>

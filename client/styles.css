@@ -271,13 +271,13 @@ details[open] > summary[data-tip]::after { display: none; }
 .card-foot b { display: block; padding-bottom: 0.14em; margin-bottom: -0.14em; font-size: 34px; line-height: 0.95; letter-spacing: -0.055em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-foot p { margin: 9px 0 14px; font-size: 12.5px; font-weight: 500; line-height: 1.35; opacity: 0.66; min-height: 2.7em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* what the kit is made of: one segment per colour, as wide as its share of the caps. Point at one to light it */
-.strip-row { display: flex; align-items: center; gap: 12px; height: 16px; }
-.strip { flex: 1 1 0; min-width: 0; display: flex; gap: 2px; height: 8px; }
+.strip-row { display: flex; flex-direction: column; gap: 9px; }
+.strip { display: flex; gap: 2px; height: 8px; }
 .strip i { position: relative; min-width: 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); transition: opacity 0.16s, transform 0.42s var(--lift); }
 .strip i::before { content: ''; position: absolute; inset: -7px 0; }
 .strip i:hover { transform: scaleY(1.75); }
 .strip i.off { opacity: 0.28; }
-.strip-row > span { flex: none; font-size: 11px; font-weight: 700; opacity: 0.62; white-space: nowrap; }
+.strip-row > span { font-size: 11px; font-weight: 700; line-height: 1; opacity: 0.62; white-space: nowrap; }
 .card.fresh { animation: card-in 0.5s var(--lift) backwards; }
 @keyframes card-in { from { opacity: 0; transform: scale(0.96); } }
 
