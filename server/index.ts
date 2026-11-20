@@ -76,14 +76,15 @@ app.use('/uploads', express.static(DIRS.uploads))
 
 // ---- AI ----
 app.post('/api/generate', (req, res) => {
-  const { prompt = '', image, variants = 3, focus = 'tkl' } = req.body ?? {}
+  // every design is one kit drawn for all layouts, so there is no layout to choose here
+  const { prompt = '', image, variants = 3 } = req.body ?? {}
   if (!String(prompt).trim() && !image) return res.status(400).json({ error: 'give a prompt or an image' })
   const file = image ? path.join(DIRS.uploads, path.basename(String(image))) : null
   if (file && !fs.existsSync(file)) return res.status(400).json({ error: 'image not found' })
   const job = startJob(
     'generate',
     String(prompt).trim().slice(0, 60) || 'From image',
-    (log) => generate({ subject: String(prompt).trim(), images: file ? [file] : [], variants, focus, source: { kind: file ? 'image' : 'prompt', prompt: String(prompt).trim() || undefined, image: file ? `/uploads/${path.basename(file)}` : undefined } }, log),
+    (log) => generate({ subject: String(prompt).trim(), images: file ? [file] : [], variants, source: { kind: file ? 'image' : 'prompt', prompt: String(prompt).trim() || undefined, image: file ? `/uploads/${path.basename(file)}` : undefined } }, log),
     Math.max(1, Math.min(4, Number(variants) || 3)),
   )
   res.json(job)
