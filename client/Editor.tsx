@@ -45,6 +45,19 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 /** A value as text with its object keys sorted, so two kits painted in a different order compare equal. */
 const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
+// A version keeps what the kits are, not which add-ons are applied: switching one on or off is a way of looking at
+// the board, so it neither counts as a change nor comes back with a version.
+/** A kit as text for comparing, without its add-ons' switches. */
+const plain = (k: KitState) => canon({ ...kitState(k), addons: k.addons.map(({ enabled: _on, ...a }) => a) })
+/** A saved kit with each add-on switched the way it is on the board now. */
+const applied = (saved: KitState, now: Pick<KitState, 'addons'>): KitState => ({ ...saved, addons: saved.addons.map((a) => ({ ...a, enabled: now.addons.find((x) => x.id === a.id)?.enabled ?? a.enabled })) })
+/** A version's thumbnail, drawn with the add-ons that are applied now. */
+function VersionThumb({ state, now, layoutId }: { state: KitState; now: KitState; layoutId: string }) {
+  const switches = now.addons.map((a) => `${a.id}${a.enabled ? '+' : '-'}`).join()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const kit = useMemo(() => applied(state, now), [state, switches])
+  return <Thumb kit={kit} layoutId={layoutId} />
+}
 
 export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; number?: number; jobs: Job[]; onJob: () => void; onChanged: () => void }) {
   const [p, setP] = useState<Proposal | null>(null)
@@ -339,15 +352,15 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const restore = (s: Proposal['snapshots'][number], keep = false) => {
     apply(`restore-${s.id}-${Date.now()}`, (d) => {
       if (keep) d.snapshots.unshift({ id: uid('s_'), name: `Version ${d.snapshots.length + 1}`, at: new Date().toISOString(), state: kitState(d) })
-      Object.assign(d, structuredClone(s.state) as KitState)
+      Object.assign(d, structuredClone(applied(s.state, d)))
     })
     setAsking(null)
   }
   // work that is in no saved version would only survive a restore in the undo stack, so that restore asks first
   const pickVersion = (s: Proposal['snapshots'][number]) => {
     if (asking === s.id) return setAsking(null)
-    const now = canon(kitState(p))
-    if (p.snapshots.some((x) => canon(kitState(x.state)) === now)) restore(s)
+    const now = plain(p)
+    if (p.snapshots.some((x) => plain(x.state) === now)) restore(s)
     else setAsking(s.id)
   }
   // the drawing carries a margin for the case's shadow; the board is sized by the case itself, so its edges meet the poster's margins
@@ -688,7 +701,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               {p.snapshots.map((s) => (
                 <div key={s.id} className="snap" onPointerLeave={(e) => e.pointerType === 'mouse' && setAsking(null)} onKeyDown={(e) => e.key === 'Escape' && setAsking(null)}>
                   <button className="snap-thumb" title="Restore this version" onClick={() => pickVersion(s)}>
-                    <Thumb kit={s.state} layoutId={layout.id} />
+                    <VersionThumb state={s.state} now={p} layoutId={layout.id} />
                   </button>
                   {asking === s.id ? (
                     <div className="snap-ask">
