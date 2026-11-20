@@ -23,6 +23,12 @@ const CASE_TOP = 0.27 // top deck height, local to the board
 const CASE_FRONT = 0.8 // case thickness at its front edge
 const WELL = 0.06 // clearance between the keys and the well walls
 const PLATE_TOP = CAP_Y - 0.015
+const CASE_R = 0.32 // corner radius of the case, seen from above
+// The USB-C port: a pill-shaped cutout in the back wall with the connector's metal shell set back inside it.
+// Not to scale (the real opening is smaller); sized to read as a port from where the camera usually sits.
+// It sits below the circuit board, as on a daughterboard: the plate's top is at 0.085 and the board is about 0.26 to
+// 0.35 under that, so the whole opening (y -0.61 to -0.29) clears it.
+const PORT = { w: 0.7, h: 0.32, y: -0.45, depth: 0.12, shellW: 0.48, shellH: 0.18, wall: 0.03 }
 
 type Top = { tw: number; td: number; y: (x: number, z: number) => number; normal: (x: number) => [number, number, number] }
 
@@ -342,6 +348,7 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
     mesh.receiveShadow = true
     group.add(mesh)
   }
+  group.add(...portParts(W))
   // plate: closes the well just under the caps, so nothing shows through between or beneath them
   const plate = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02), new THREE.MeshStandardMaterial({ color: shade(caseColor, -0.86), roughness: 0.75 }))
   plate.position.set(W / 2, PLATE_TOP - 0.1, D / 2)
@@ -395,13 +402,13 @@ function area(r: Pt[]): number {
   return r.reduce((s, [x, z], i) => s + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * z, 0) / 2
 }
 
-/** Outer shell, top deck (with a well cut out around each block of keys) and the wells' inner walls. Local to the board group. */
+/** Outer shell, the wells' inner walls, top deck (with a well cut out around each block of keys), and the back wall's flat with the port's cutout and its walls. Local to the board group. */
 export { fitShadow }
 
 export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[]): THREE.BufferGeometry[] {
   const N = 8
   const BEV = 0.05
-  const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, 0.32 - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)
+  const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, CASE_R - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)
   const wells = wellOutlines(keys)
 
   const loft = (rings: { pts: Pt[]; y: (z: number) => number }[]) => {
@@ -456,7 +463,74 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
   const deck = new THREE.ShapeGeometry(shapes)
   deck.rotateX(-Math.PI / 2)
   deck.translate(0, CASE_TOP, 0)
-  return [shell, walls, deck]
+
+  // The back wall's flat (one quad of the shell, between its two back corners) is taken out and put back as a panel
+  // with the port cut out of it. The shell keeps the normals it had with the quad in place, so the corners shade as before.
+  const M = outline(0).length
+  const backEdge = 3 * (N + 1) - 1 // the last point of the back-left corner; the next one starts the back-right corner
+  const idx = Array.from(shell.index!.array)
+  idx.splice((M + backEdge) * 6, 6)
+  shell.setIndex(idx)
+  const zb = -CASE_M
+  const panel = new THREE.Shape([[CASE_R - CASE_M, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, CASE_TOP - BEV], [CASE_R - CASE_M, CASE_TOP - BEV]].map(([x, y]) => new THREE.Vector2(-x, y)))
+  panel.holes.push(new THREE.Path(pill(PORT.w, PORT.h).map(([x, y]) => new THREE.Vector2(-(x + W / 2), y + PORT.y))))
+  const back = new THREE.ShapeGeometry(panel)
+  back.rotateY(Math.PI) // drawn mirrored facing +z, so that turned around it faces out of the back
+  back.translate(0, 0, zb)
+  return [shell, walls, deck, back, portWalls(W)]
+}
+
+/** A pill outline centred on the origin, counter-clockwise, in the plane of the back wall. */
+function pill(w: number, h: number, n = 12): Pt[] {
+  const r = h / 2, c = w / 2 - r
+  const pts: Pt[] = []
+  for (let i = 0; i <= n; i++) pts.push([c + r * Math.sin((i / n) * Math.PI), -r * Math.cos((i / n) * Math.PI)])
+  for (let i = 0; i <= n; i++) pts.push([-c - r * Math.sin((i / n) * Math.PI), r * Math.cos((i / n) * Math.PI)])
+  return pts
+}
+
+/** The walls of the port's cutout, from the back wall inward, facing into the opening. */
+function portWalls(W: number): THREE.BufferGeometry {
+  const pts = pill(PORT.w, PORT.h)
+  const n = pts.length
+  const pos: number[] = []
+  const nor: number[] = []
+  const idx: number[] = []
+  const r = PORT.h / 2, c = PORT.w / 2 - r
+  for (const z of [-CASE_M, -CASE_M + PORT.depth])
+    for (const [x, y] of pts) {
+      pos.push(x + W / 2, y + PORT.y, z)
+      // toward the pill's spine: the inside of the opening
+      const sx = Math.max(-c, Math.min(c, x))
+      const l = Math.hypot(x - sx, y) || 1
+      nor.push(-(x - sx) / l, -y / l, 0)
+    }
+  for (let i = 0; i < n; i++) {
+    const a = i, b = (i + 1) % n
+    idx.push(a, n + b, b, a, n + a, n + b) // wound to be seen from inside the opening
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+  g.setIndex(idx)
+  return g
+}
+
+/** What sits in the port's cutout: a dark floor, the connector's metal shell and its tongue. They neither cast nor take shadows. */
+function portParts(W: number): THREE.Mesh[] {
+  const zf = -CASE_M + PORT.depth // the cutout's floor
+  const v2 = (w: number, h: number) => pill(w, h).map(([x, y]) => new THREE.Vector2(x, y))
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(v2(PORT.w, PORT.h))), new THREE.MeshStandardMaterial({ color: '#0d0e10', roughness: 0.9, metalness: 0 }))
+  floor.rotation.y = Math.PI
+  floor.position.set(W / 2, PORT.y, zf)
+  const ring = new THREE.Shape(v2(PORT.shellW, PORT.shellH))
+  ring.holes.push(new THREE.Path(v2(PORT.shellW - 2 * PORT.wall, PORT.shellH - 2 * PORT.wall)))
+  const len = PORT.depth - 0.03 // the shell stops short of the back wall's surface
+  const shell = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: len, bevelEnabled: false, curveSegments: 1 }), new THREE.MeshStandardMaterial({ color: '#c8ccd2', roughness: 0.32, metalness: 1 }))
+  shell.position.set(W / 2, PORT.y, zf - len)
+  const tongue = new THREE.Mesh(new THREE.BoxGeometry(PORT.shellW - 2 * PORT.wall - 0.1, 0.035, len - 0.02), new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.6, metalness: 0 }))
+  tongue.position.set(W / 2, PORT.y, zf - (len - 0.02) / 2)
+  return [floor, shell, tongue]
 }
 
 /** Fit the light's shadow frustum to the board, so the whole shadow map is spent on it. */
