@@ -453,8 +453,8 @@ details[open] > summary[data-tip]::after { display: none; }
 .dock button.on, .dock button.on:hover:not(:disabled) { background: var(--chip); color: var(--bg); }
 .dock button:disabled { color: color-mix(in srgb, var(--on) 24%, transparent); }
 .dock .sep { width: 1px; height: 22px; background: color-mix(in srgb, var(--on) 20%, transparent); margin: 0 6px; }
-/* the icon under the pointer grows the most and its neighbours a little (--p), from the foot up */
-.dock button .icon { transform: translateY(calc(var(--p, 0) * -3px)) scale(calc(1 + var(--p, 0) * 0.3)); transform-origin: center bottom; transition: transform 0.42s var(--lift); }
+/* the icon under the pointer grows the most and its neighbours a little (--p), from its own centre so it stays centred in the button's circle */
+.dock button .icon { transform: scale(calc(1 + var(--p, 0) * 0.3)); transition: transform 0.42s var(--lift); }
 .dock [data-tip]::after { bottom: calc(100% + 13px); padding: 7px 11px; border-radius: 99px; background: #fff; color: #0a0c10; box-shadow: none; transition: opacity 0.16s var(--arrive), transform 0.16s var(--arrive); }
 .dock [data-tip]:hover::after { transition-delay: 0s; }
 .light { display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px 0 16px; border-radius: 99px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 13px; font-weight: 700; }
