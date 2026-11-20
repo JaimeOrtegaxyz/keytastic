@@ -157,17 +157,18 @@ function alice(): Block[] {
 type Spec = { id: string; name: string; group: string; blocks: Block[]; main?: number }
 
 const SPECS: Spec[] = [
-  { id: 'tkl', name: 'TKL', group: 'TKL', blocks: tkl() },
-  { id: 'tkl-iso', name: 'TKL ISO', group: 'TKL', blocks: tkl({ iso: true }) },
-  { id: 'tkl-wkl', name: 'TKL WKL', group: 'TKL', blocks: tkl({ bottom: 'wkl' }) },
-  { id: 'tkl-tsangan', name: 'TKL 7u', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }) },
-  { id: 'tkl-f13', name: 'TKL F13', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }, FROW13) },
+  // largest to smallest: the dial, the arrow keys and the all-layouts sheet all follow this order
   {
     id: 'full',
     name: 'Full-size',
     group: 'Large',
     blocks: [{ rows: [{ y: 0, p: 1, keys: FROW }, ...main({ y: 1.5 }), ...nav(15.25), ...numpad(18.5)] }],
   },
+  { id: 'tkl', name: 'TKL', group: 'TKL', blocks: tkl() },
+  { id: 'tkl-iso', name: 'TKL ISO', group: 'TKL', blocks: tkl({ iso: true }) },
+  { id: 'tkl-wkl', name: 'TKL WKL', group: 'TKL', blocks: tkl({ bottom: 'wkl' }) },
+  { id: 'tkl-tsangan', name: 'TKL 7u', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }) },
+  { id: 'tkl-f13', name: 'TKL F13', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }, FROW13) },
   {
     id: '75',
     name: '75%',
