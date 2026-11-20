@@ -1,4 +1,4 @@
-# Keypix
+# Keytastic
 
 Ideation tool for "picture" keycap sets: sets whose differently coloured keycaps form an abstract image (a face, a fruit, an object) when seen from above.
 
@@ -22,7 +22,7 @@ prompt and/or image → Claude drafts N designs as JSON → each is rendered to 
 
 ## Daily scout
 
-Settings → "Run every day" installs a per-user launchd agent (`com.keypix.daily`) that invents subjects, pulls a reference picture for some from Wikimedia Commons / Openverse, and files the results in the gallery as "new". By hand:
+Settings → "Run every day" installs a per-user launchd agent (`com.keytastic.daily`) that invents subjects, pulls a reference picture for some from Wikimedia Commons / Openverse, and files the results in the gallery as "new". By hand:
 
 ```bash
 npm run daily -- --force [--count 3 --images 1]

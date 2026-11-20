@@ -41,7 +41,7 @@ const TOOLS: [Tool, string][] = [
 /** The contact sheet draws every layout at one scale: a TKL fills its cell. The drawn case is 0.84u wider than the keys. */
 const SHEET_REF = 18.25 + 0.84
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'keypix'
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'keytastic'
 /** A value as text with its object keys sorted, so two kits painted in a different order compare equal. */
 const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))

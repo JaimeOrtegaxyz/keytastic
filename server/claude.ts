@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { DIRS, getSettings } from './store.ts'
 
-const BIN = process.env.KEYPIX_CLAUDE || 'claude'
+const BIN = process.env.KEYTASTIC_CLAUDE || 'claude'
 
 let active = 0
 const waiters: (() => void)[] = []

@@ -73,7 +73,7 @@ export function App() {
       <header className="topbar">
         <a className="wordmark" href="#/">
           <span className="mark"><i /><i /><i /><i /></span>
-          Keypix
+          Keytastic
         </a>
         <nav>
           <a href="#/" className={route.name !== 'settings' ? 'on' : ''}>

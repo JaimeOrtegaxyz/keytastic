@@ -126,4 +126,4 @@ const server = http.createServer(app)
 const vite = await createVite({ configFile: path.join(ROOT, 'vite.config.ts'), server: { middlewareMode: true, hmr: { server } }, appType: 'spa' })
 app.use(vite.middlewares)
 
-server.listen(PORT, () => console.log(`keypix running at http://localhost:${PORT}`))
+server.listen(PORT, () => console.log(`keytastic running at http://localhost:${PORT}`))

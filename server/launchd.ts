@@ -6,7 +6,7 @@ import { DIRS, ROOT } from './store.ts'
 
 // The daily scout runs as a per-user launchd agent, so it fires without the app or a terminal open.
 // launchd runs a missed StartCalendarInterval job when the Mac next wakes.
-export const LABEL = 'com.keypix.daily'
+export const LABEL = 'com.keytastic.daily'
 const plist = path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`)
 const domain = `gui/${os.userInfo().uid}`
 
@@ -40,7 +40,7 @@ export function uninstallDaily() {
 
 export function installDaily(hour: number, minute: number, args: string[] = []) {
   const node = process.execPath
-  const claude = process.env.KEYPIX_CLAUDE || which('claude')
+  const claude = process.env.KEYTASTIC_CLAUDE || which('claude')
   if (!claude) throw new Error('claude CLI not found on PATH')
   const tsx = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs')
   const PATH = [...new Set([path.dirname(node), path.dirname(claude), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(':')
@@ -54,7 +54,7 @@ export function installDaily(hour: number, minute: number, args: string[] = []) 
   <array>${[node, tsx, path.join(ROOT, 'scripts', 'daily.ts'), ...args].map(str).join('')}</array>
   <key>WorkingDirectory</key>${str(ROOT)}
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key>${str(PATH)}<key>KEYPIX_CLAUDE</key>${str(claude)}</dict>
+  <dict><key>PATH</key>${str(PATH)}<key>KEYTASTIC_CLAUDE</key>${str(claude)}</dict>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>${Math.floor(hour)}</integer><key>Minute</key><integer>${Math.floor(minute)}</integer></dict>
   <key>StandardOutPath</key>${str(path.join(DIRS.logs, 'launchd.log'))}
