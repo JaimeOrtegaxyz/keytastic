@@ -5,7 +5,7 @@ import { kitState, layoutStats, resolveColorId, uid, type KitState, type Proposa
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
-import { Board3D } from './Board3D.tsx'
+import { Board3D, type Shoot } from './Board3D.tsx'
 import { BarSlider, Confirm, Field, LayoutDial, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
@@ -70,6 +70,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [editingConcept, setEditingConcept] = useState(false)
   const conceptRef = useRef<HTMLTextAreaElement>(null)
   const menuRef = useRef<HTMLDetailsElement>(null)
+  const shoot = useRef<Shoot | null>(null) // takes the 3D shot, while the 3D view is up
   const cur = useRef<Proposal | null>(null)
   const undo = useRef<string[]>([])
   const redo = useRef<string[]>([])
@@ -272,7 +273,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const exportPng = async () => download(`${slug(p.name)}-${layoutId}.png`, await svgToPng(renderSVG(p, layoutId, { legends, unit: 72, quality: 'full' })))
   const exportSheet = async () => download(`${slug(p.name)}-all-layouts.png`, await svgToPng(renderSheet(p, LAYOUTS.map((l) => l.id), 44, legends, 'full'), 1.5))
   const exportJson = () => download(`${slug(p.name)}.json`, new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }))
-  const export3d = () => (document.querySelector('.board3d canvas') as HTMLCanvasElement | null)?.toBlob((b) => b && download(`${slug(p.name)}-${layoutId}-3d.png`, b))
+  const export3d = async () => {
+    const shot = await shoot.current?.()
+    if (shot) download(`${slug(p.name)}-${layoutId}-3d.png`, shot)
+  }
 
   const duplicate = async () => {
     await flush()
@@ -489,7 +493,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
                 </div>
               )}
-              {view === '3d' && <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} />}
+              {view === '3d' && <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} shoot={shoot} />}
               {view === 'all' && (
                 <div className="all">
                   {LAYOUTS.map((l, i) => (

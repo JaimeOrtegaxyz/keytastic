@@ -526,7 +526,11 @@ function disposeBoard(g: THREE.Group) {
   })
 }
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50 }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number }) {
+/** The long edge of a saved 3D shot, in pixels. The view on screen is drawn at a fraction of this. */
+const SHOT_EDGE = 4800
+export type Shoot = () => Promise<Blob | null>
+
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; shoot?: React.RefObject<Shoot | null> }) {
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
@@ -587,7 +591,31 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50 }: { kit:
       raf = requestAnimationFrame(loop)
     }
     loop()
+    // A saved shot is the framing on screen drawn again at SHOT_EDGE, not a copy of the canvas: for one frame the
+    // drawing buffer grows (its size on the page does not), the picture is taken, and it goes back.
+    if (shoot) {
+      shoot.current = () => {
+        const w = el.clientWidth, h = el.clientHeight
+        if (!w || !h) return Promise.resolve(null)
+        const gl = renderer.getContext()
+        const live = renderer.getPixelRatio()
+        const most = Math.min(SHOT_EDGE, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE))
+        let ratio = Math.max(live, most / Math.max(w, h))
+        renderer.setPixelRatio(ratio)
+        // a browser short of memory hands back a smaller buffer than asked for: take the shot at the size it gave
+        if (gl.drawingBufferWidth < renderer.domElement.width) {
+          ratio = Math.max(live, gl.drawingBufferWidth / w)
+          renderer.setPixelRatio(ratio)
+        }
+        renderer.render(scene, camera)
+        const shot = new Promise<Blob | null>((done) => renderer.domElement.toBlob(done, 'image/png')) // the pixels are copied here, encoded later
+        renderer.setPixelRatio(live)
+        renderer.render(scene, camera)
+        return shot
+      }
+    }
     return () => {
+      if (shoot) shoot.current = null
       cancelAnimationFrame(raf)
       ro.disconnect()
       controls.dispose()
