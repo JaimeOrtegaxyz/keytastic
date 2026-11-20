@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { KEYS } from '../shared/keys.ts'
-import { LAYOUT_BY_ID, rotatePoint } from '../shared/layouts.ts'
+import polygonClipping from 'polygon-clipping'
+import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
 import { colorOf, type KitState } from '../shared/model.ts'
 import { HOMING, shade } from '../shared/svg.ts'
 
@@ -314,7 +315,7 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   // local height at which the tilted body meets the level floor
   const bottomAt = (z: number) => (FLOOR_Y + 0.003 - py + z * Math.sin(TYPING_ANGLE)) / Math.cos(TYPING_ANGLE)
   const caseMat = new THREE.MeshStandardMaterial({ color: caseColor, roughness: 0.36, metalness: 0.45 })
-  for (const g of caseGeometries(W, D, bottomAt)) {
+  for (const g of caseGeometries(W, D, bottomAt, layout.keys)) {
     const mesh = new THREE.Mesh(g, caseMat)
     mesh.castShadow = true
     mesh.receiveShadow = true
@@ -325,20 +326,64 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   plate.position.set(W / 2, PLATE_TOP - 0.1, D / 2)
   plate.receiveShadow = true
   group.add(plate)
+  // shadow core: an unseen block inside the body that only casts. Shadows are cast by the faces looking away from
+  // the light, so without it the caster next to the floor is the outer wall itself, and the shadow test fails in a
+  // thin line where the two meet. The core's faces sit well inside, which leaves no such line.
+  const coreIn = 0.12, coreDepth = 2.5
+  const core = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * (CASE_M - coreIn), coreDepth, D + 2 * (CASE_M - coreIn)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }))
+  core.position.set(W / 2, -coreDepth / 2, D / 2)
+  core.castShadow = true
+  group.add(core)
   group.rotation.x = TYPING_ANGLE
   group.position.y = py
   group.userData.size = [W, D]
   return group
 }
 
-/** Outer shell, top deck (with the key well cut out) and the well's inner walls. Local to the board group. */
-export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number): THREE.BufferGeometry[] {
+type Pt = [number, number]
+
+/**
+ * The wells cut into the top deck: the key footprints, each grown by the clearance, merged into as few outlines as
+ * there are blocks of keys. Each well is its outline followed by any islands of deck left standing inside it.
+ */
+export function wellOutlines(keys: PlacedKey[]): Pt[][][] {
+  const rects = keys.map((k) => {
+    const x0 = k.x - WELL, x1 = k.x + k.w + WELL, z0 = k.y - WELL, z1 = k.y + k.h + WELL
+    const ring = ([[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]] as Pt[]).map(([x, z]) => rotatePoint(x, z, k.r, k.rx, k.ry) as Pt)
+    return [ring]
+  })
+  if (!rects.length) return []
+  // merged rings come back closed; drop the repeated last point. Slivers of deck between angled blocks are not
+  // worth standing up: a well keeps only islands big enough to read as case
+  return polygonClipping
+    .union(rects[0], ...rects.slice(1))
+    .map((poly) => poly.map((ring) => tidy(ring.slice(0, -1) as Pt[])))
+    .map(([outer, ...islands]) => [outer, ...islands.filter((r) => Math.abs(area(r)) > 0.2)])
+}
+
+/** Drop repeated points and points lying on a straight run: merging rotated blocks leaves both behind. */
+function tidy(r: Pt[]): Pt[] {
+  const pts = r.filter(([x, z], i) => Math.hypot(x - r[(i + 1) % r.length][0], z - r[(i + 1) % r.length][1]) > 1e-6)
+  return pts.filter(([x, z], i) => {
+    const [ax, az] = pts[(i + pts.length - 1) % pts.length], [bx, bz] = pts[(i + 1) % pts.length]
+    return Math.abs((x - ax) * (bz - z) - (z - az) * (bx - x)) > 1e-7
+  })
+}
+
+function area(r: Pt[]): number {
+  return r.reduce((s, [x, z], i) => s + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * z, 0) / 2
+}
+
+/** Outer shell, top deck (with a well cut out around each block of keys) and the wells' inner walls. Local to the board group. */
+export { fitShadow }
+
+export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[]): THREE.BufferGeometry[] {
   const N = 8
   const BEV = 0.05
-  const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, 0.32 - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as [number, number])
-  const well = ring(W + 2 * WELL, D + 2 * WELL, 0.09, 4, 0).map(([x, z]) => [x + W / 2, z + D / 2] as [number, number])
+  const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, 0.32 - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)
+  const wells = wellOutlines(keys)
 
-  const loft = (rings: { pts: [number, number][]; y: (z: number) => number }[], inward: boolean) => {
+  const loft = (rings: { pts: Pt[]; y: (z: number) => number }[]) => {
     const pos: number[] = []
     const idx: number[] = []
     const M = rings[0].pts.length
@@ -346,8 +391,7 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
     for (let r = 0; r < rings.length - 1; r++)
       for (let j = 0; j < M; j++) {
         const a = r * M + j, b = r * M + ((j + 1) % M), c = (r + 1) * M + ((j + 1) % M), d = (r + 1) * M + j
-        if (inward) idx.push(a, b, d, b, c, d)
-        else idx.push(a, d, b, b, d, c)
+        idx.push(a, d, b, b, d, c)
       }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -356,29 +400,99 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
     return g
   }
 
-  const shell = loft(
-    [
-      { pts: outline(0.035), y: bottomAt },
-      { pts: outline(0), y: (z) => bottomAt(z) + 0.05 },
-      { pts: outline(0), y: () => CASE_TOP - BEV },
-      { pts: outline(BEV), y: () => CASE_TOP },
-    ],
-    false,
+  const shell = loft([
+    { pts: outline(0.035), y: bottomAt },
+    { pts: outline(0), y: (z) => bottomAt(z) + 0.05 },
+    { pts: outline(0), y: () => CASE_TOP - BEV },
+    { pts: outline(BEV), y: () => CASE_TOP },
+  ])
+
+  // well walls: flat-shaded quads from the plate up to the deck, facing into the well
+  const wpos: number[] = []
+  const y0 = PLATE_TOP - 0.05
+  wells.forEach((poly) =>
+    poly.forEach((r, ri) => {
+      // walked with positive area, a ring's quads face its inside: wanted for a well's outline, not for an island in it
+      const pts = area(r) > 0 === (ri === 0) ? r : [...r].reverse()
+      pts.forEach(([ax, az], i) => {
+        const [bx, bz] = pts[(i + 1) % pts.length]
+        wpos.push(ax, y0, az, bx, y0, bz, bx, CASE_TOP, bz, ax, y0, az, bx, CASE_TOP, bz, ax, CASE_TOP, az)
+      })
+    }),
   )
-  const walls = loft(
-    [
-      { pts: well, y: () => PLATE_TOP - 0.05 },
-      { pts: well, y: () => CASE_TOP },
-    ],
-    true,
-  )
-  // deck: flat annulus between the bevelled outline and the well. Shape y is -z so that it faces up once laid flat.
-  const deckShape = new THREE.Shape(outline(BEV).map(([x, z]) => new THREE.Vector2(x, -z)))
-  deckShape.holes.push(new THREE.Path(well.map(([x, z]) => new THREE.Vector2(x, -z))))
-  const deck = new THREE.ShapeGeometry(deckShape)
+  const walls = new THREE.BufferGeometry()
+  walls.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3))
+  walls.computeVertexNormals()
+
+  // deck: everything inside the bevelled outline except the wells, plus any islands. Shape y is -z so it faces up once laid flat.
+  const v2 = (r: Pt[]) => r.map(([x, z]) => new THREE.Vector2(x, -z))
+  const deckShape = new THREE.Shape(v2(outline(BEV)))
+  const shapes = [deckShape]
+  for (const [outer, ...islands] of wells) {
+    deckShape.holes.push(new THREE.Path(v2(outer)))
+    for (const isl of islands) shapes.push(new THREE.Shape(v2(isl)))
+  }
+  const deck = new THREE.ShapeGeometry(shapes)
   deck.rotateX(-Math.PI / 2)
   deck.translate(0, CASE_TOP, 0)
   return [shell, walls, deck]
+}
+
+/** Fit the light's shadow frustum to the board, so the whole shadow map is spent on it. */
+function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D) {
+  board.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(board)
+  box.min.y = Math.max(box.min.y, FLOOR_Y) // nothing under the floor needs a shadow
+  box.expandByScalar(0.25)
+  const pos = light.position, dir = light.target.position.clone().sub(pos).normalize()
+  // the shadow camera's axes: it sits at the light and looks at the target
+  const m = new THREE.Matrix4().lookAt(pos, light.target.position, new THREE.Vector3(0, 1, 0))
+  const ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3()
+  m.extractBasis(ax, ay, az)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, near = Infinity
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        const p = new THREE.Vector3(x, y, z).sub(pos)
+        x0 = Math.min(x0, p.dot(ax)); x1 = Math.max(x1, p.dot(ax))
+        y0 = Math.min(y0, p.dot(ay)); y1 = Math.max(y1, p.dot(ay))
+        near = Math.min(near, p.dot(dir))
+      }
+  // far: where the frustum's corner rays reach the floor, so every shadowed bit of floor is inside it
+  let far = 0
+  for (const x of [x0, x1])
+    for (const y of [y0, y1]) {
+      const o = pos.clone().addScaledVector(ax, x).addScaledVector(ay, y)
+      far = Math.max(far, (FLOOR_Y - 0.05 - o.y) / dir.y)
+    }
+  const cam = light.shadow.camera
+  cam.left = x0; cam.right = x1; cam.bottom = y0; cam.top = y1
+  cam.near = Math.max(0.1, near - 0.5); cam.far = far + 0.5
+  cam.updateProjectionMatrix()
+  return { width: x1 - x0, height: y1 - y0, near: cam.near, far: cam.far }
+}
+
+const CONTACT_PAD = 0.2 // share of the contact texture left empty around the body, for the falloff
+
+/** A blurred rounded rectangle: darkest under the body's edge, gone a little way out. */
+function contactTexture(): THREE.Texture {
+  const cv = document.createElement('canvas')
+  cv.width = 1024
+  cv.height = 512
+  const g = cv.getContext('2d')!
+  const px = cv.width * CONTACT_PAD, py = cv.height * CONTACT_PAD
+  // draw the shape off-canvas and keep only its blurred shadow, which works in every browser
+  for (const [blur, alpha] of [[70, 0.55], [26, 0.75]] as const) {
+    g.shadowColor = `rgba(0,0,0,${alpha})`
+    g.shadowBlur = blur
+    g.shadowOffsetX = cv.width * 2
+    g.beginPath()
+    g.roundRect(px - cv.width * 2, py, cv.width - 2 * px, cv.height - 2 * py, 18)
+    g.fill()
+  }
+  const t = new THREE.CanvasTexture(cv)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
 }
 
 function disposeBoard(g: THREE.Group) {
@@ -395,14 +509,14 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; framed?: string } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string } | null>(null)
 
   useEffect(() => {
     const el = host.current!
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
     // neutral tone mapping keeps colourway hues true instead of bleaching them
     renderer.toneMapping = THREE.NeutralToneMapping
     el.appendChild(renderer.domElement)
@@ -416,17 +530,25 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
     // one key light for cast shadows; everything else comes from the studio environment
     const light = new THREE.DirectionalLight(0xfff6ea, 1.4)
     light.castShadow = true
-    light.shadow.mapSize.set(2048, 2048)
-    light.shadow.bias = -0.0004
-    light.shadow.normalBias = 0.02
-    light.shadow.radius = 5
+    // a large map fitted tightly to the board (see fitShadow) keeps the edge fine; the filter takes only five
+    // samples, so a wide radius turns the penumbra into visible grain
+    light.shadow.mapSize.set(4096, 4096)
+    light.shadow.bias = -0.0008
+    light.shadow.normalBias = 0.015
+    light.shadow.radius = 2
     scene.add(light, light.target)
     const ground = new THREE.Mesh(new THREE.CircleGeometry(300, 48), new THREE.MeshStandardMaterial({ color: '#dddddd', roughness: 0.92, metalness: 0 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.y = FLOOR_Y
     ground.receiveShadow = true
     scene.add(ground)
-    ctx.current = { renderer, scene, camera, controls, light, ground }
+    // the soft darkening where the body sits on the surface, which the single key light cannot give
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+    contact.rotation.x = -Math.PI / 2
+    contact.position.y = FLOOR_Y + 0.002
+    contact.renderOrder = 1
+    scene.add(contact)
+    ctx.current = { renderer, scene, camera, controls, light, ground, contact }
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
       if (!w || !h) return
@@ -478,10 +600,12 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
     }
     c.light.position.set(W / 2 - W * 0.35, 16, D / 2 - 7)
     c.light.target.position.set(W / 2, 0, D / 2)
-    const s = Math.max(W, D) * 0.75 + 2
-    const cam = c.light.shadow.camera
-    cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s; cam.near = 1; cam.far = 60
-    cam.updateProjectionMatrix()
+    fitShadow(c.light, c.board)
+    // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
+    const fw = W + 2 * CASE_M, fd = (D + 2 * CASE_M) * Math.cos(TYPING_ANGLE)
+    c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
+    c.contact.position.x = W / 2
+    c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends])
 
