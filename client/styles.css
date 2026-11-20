@@ -336,6 +336,21 @@ details[open] > summary[data-tip]::after { display: none; }
 .dab input[type='color']::-webkit-color-swatch { border: 0; }
 .dabs { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 .dabs .pillbtn + .pillbtn { margin-left: -4px; }
+/* a choice of one, folded away (Pick): the label and what is chosen on one line, the rest in a menu that opens above
+   it, since these sit at the foot of the rail */
+.dabs + .dabs { margin-top: 12px; gap: 6px 18px; }
+.pick { position: relative; }
+.pick summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.pick summary::-webkit-details-marker { display: none; }
+.pick summary span { color: var(--mid); transition: color 0.15s; }
+.pick summary .icon { margin-left: -4px; color: var(--grey); transition: color 0.15s, transform 0.3s var(--arrive); }
+.pick summary:hover span, .pick summary:hover .icon, .pick[open] summary span, .pick[open] summary .icon { color: var(--ink); }
+.pick[open] summary .icon { transform: rotate(180deg); }
+.pick > div { position: absolute; left: -10px; bottom: calc(100% + 10px); z-index: 30; min-width: 152px; padding: 5px; border-radius: 18px; background: #fff; animation: pick-in 0.22s var(--arrive); }
+.pick > div button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; border: 0; background: none; padding: 8px 10px 8px 12px; border-radius: 13px; font-size: 13px; font-weight: 700; letter-spacing: -0.02em; text-align: left; white-space: nowrap; color: var(--mid); animation: row-in 0.3s var(--arrive) backwards; animation-delay: calc(20ms + var(--k, 0) * 20ms); }
+.pick > div button:hover { background: var(--canvas); color: var(--ink); }
+.pick > div button.on { color: var(--ink); }
+@keyframes pick-in { from { opacity: 0; clip-path: inset(60% 40% 0 0 round 18px); } to { opacity: 1; clip-path: inset(0 round 18px); } }
 
 .kits { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .kit { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 11px 12px; border-radius: 16px; cursor: pointer; transition: background 0.15s; }

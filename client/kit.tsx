@@ -313,6 +313,51 @@ export function Confirm({ label, question, onConfirm, icon = 'trash', size = 18,
   )
 }
 
+// ---------- a choice of one, folded away ----------
+
+/** A label and the current choice on one line; pressing it opens the others in a small menu above. */
+export function Pick<T extends string>({ label, value, options, onPick, title }: { label: string; value: T; options: { id: T; name: string }[]; onPick: (id: T) => void; title?: string }) {
+  const ref = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = ref.current
+      if (d?.open && (e.type === 'keydown' ? (e as KeyboardEvent).key === 'Escape' : !d.contains(e.target as Node))) d.open = false
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [])
+  return (
+    <details className="pick" ref={ref}>
+      <summary title={title}>
+        <b>{label}</b>
+        <span>{options.find((o) => o.id === value)?.name}</span>
+        <Icon name="down" size={15} />
+      </summary>
+      <div>
+        {options.map((o, k) => (
+          <button
+            key={o.id}
+            type="button"
+            className={o.id === value ? 'on' : ''}
+            style={{ '--k': k } as React.CSSProperties}
+            onClick={() => {
+              onPick(o.id)
+              if (ref.current) ref.current.open = false
+            }}
+          >
+            {o.name}
+            {o.id === value && <Icon name="check" size={15} />}
+          </button>
+        ))}
+      </div>
+    </details>
+  )
+}
+
 // ---------- label field ----------
 
 /** A text field whose label lifts into its top edge once it is focused or filled. */
