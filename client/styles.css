@@ -393,6 +393,18 @@ details[open] > summary[data-tip]::after { display: none; }
 /* the board takes all the room the poster has left, in whichever direction runs out first */
 .stage-mid { flex: 1 1 0; min-height: 0; display: flex; padding: 14px 0; container-type: size; transition: opacity 0.2s; }
 .stage-mid > * { flex: none; margin: auto; }
+/* changing view never passes through an empty stage. Flat and All come in where the other was. The 3D scene is a
+   layer over the stage that fades in over the view still drawn beneath it, once it has a frame to show, and fades
+   out over the view that replaces it. It opens already settled: nothing in it moves */
+.stage-3d { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; }
+.stage-3d.in { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .stage-3d { transition: opacity 0.36s ease-in-out; }
+  .stage-mid > .board-wrap, .stage-mid > .all { animation: view-in 0.5s var(--arrive) backwards; }
+  .stage-tools > .dock, .stage-tools > .light { animation: fade-in 0.4s ease-out backwards; }
+}
+@keyframes view-in { from { opacity: 0; transform: scale(0.985); } }
+@keyframes fade-in { from { opacity: 0; } }
 .stage.busy .stage-mid { pointer-events: none; }
 .board .key { transition: opacity 0.18s; }
 /* --grow is the drawing's width over its case's: at full width the case spans the poster's margins exactly
@@ -408,7 +420,6 @@ details[open] > summary[data-tip]::after { display: none; }
 .tool-pick .board .key { cursor: copy; }
 .tool-erase .board .key { cursor: cell; }
 /* 3D: the scene fills the whole poster and the name and tools float over it */
-.view-3d .stage-mid { position: absolute; inset: 0; z-index: 1; padding: 0; }
 .view-3d .stage-top, .view-3d .stage-bottom { pointer-events: none; }
 .view-3d :is(.stage-top, .stage-bottom) :is(a, button, input, summary, .light, .menu > div) { pointer-events: auto; }
 .board3d { position: relative; width: 100%; height: 100%; margin: 0; }
@@ -416,8 +427,8 @@ details[open] > summary[data-tip]::after { display: none; }
 .board3d canvas:active { cursor: grabbing; }
 /* contact sheet: every layout at one scale (--w is a layout's width against a TKL's), in as few columns
    as lets all of them fit the room without scrolling: the wider and shorter the room, the more columns */
-.view-all .stage-mid { overflow-y: auto; scrollbar-width: none; }
-.view-all .stage-mid::-webkit-scrollbar { display: none; }
+.stage-mid.scrolls { overflow-y: auto; scrollbar-width: none; }
+.stage-mid.scrolls::-webkit-scrollbar { display: none; }
 .all { width: 100%; margin: auto 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 24px; align-items: end; }
 @container (max-aspect-ratio: 23 / 10) { .all { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @container (max-aspect-ratio: 31 / 20) { .all { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

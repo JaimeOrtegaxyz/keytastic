@@ -51,6 +51,9 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [missing, setMissing] = useState(false)
   const [layoutId, setLayoutId] = useLayoutId()
   const [view, setView] = useState<View>('flat')
+  const [under, setUnder] = useState<View | null>(null) // the view just left, still drawn while the new one comes in over it
+  const [ready3d, setReady3d] = useState(false) // the 3D scene has drawn its first frame
+  const swap = useRef(0)
   const [legends, setLegends] = useState(true)
   const [mirror, setMirror] = useState(false)
   // 0 to 100: exposure up to the middle, then a fill that lifts the darks and leaves the whites alone (see Board3D)
@@ -350,6 +353,31 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   // the drawing carries a margin for the case's shadow; the board is sized by the case itself, so its edges meet the poster's margins
   const boardSize = svgSize(layout.id, { unit: 60, quality: 'full', room: true })
   const caseSize = svgSize(layout.id, { unit: 60 })
+  /**
+   * Changes the view with nothing blank in between. The 3D scene is a layer over the stage: going in, the flat view
+   * stays drawn until the scene has its first frame and has faded in over it; going out, the scene fades away over
+   * the view that is already there. Flat and All swap in place.
+   */
+  const settle = (to: View) => {
+    clearTimeout(swap.current)
+    swap.current = window.setTimeout(() => {
+      setUnder(null)
+      if (to !== '3d') setReady3d(false) // the scene is gone; the next one has to draw again
+    }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380) // just past the layer's fade in styles.css
+  }
+  const go = (v: View) => {
+    if (v === view) return
+    clearTimeout(swap.current)
+    setView(v)
+    if (v === '3d') {
+      setUnder(view)
+      if (ready3d) settle(v) // a scene that was on its way out is still there: it only has to fade back in
+    } else if (view === '3d') {
+      setUnder('3d')
+      settle(v)
+    } else setUnder(null)
+  }
+  const mid = view !== '3d' ? view : under !== '3d' ? under : null // what the stage draws in the flow, under the 3D layer
   const brushName = p.colors.find((c) => c.id === brush)?.name ?? 'a color'
   const targetName = target === 'base' ? 'the base kit' : `“${p.addons.find((a) => a.id === target)?.name ?? ''}”`
   const origin = p.source.kind === 'daily' ? 'from the daily scout' : p.source.image ? 'from a picture' : p.source.kind === 'prompt' ? 'from a prompt' : ''
@@ -528,18 +556,22 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               </div>
             </div>
 
-            <div className="stage-mid">
-              {view === 'flat' && (
+            {(view === '3d' || under === '3d') && (
+              <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
+                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+              </div>
+            )}
+            <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
+              {mid === 'flat' && (
                 <div className={`board-wrap ${litHex ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
                   {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
                 </div>
               )}
-              {view === '3d' && <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} shoot={shoot} />}
-              {view === 'all' && (
+              {mid === 'all' && (
                 <div className="all">
                   {LAYOUTS.map((l, i) => (
-                    <button key={l.id} className={`all-cell ${l.id === layout.id ? 'on' : ''}`} style={{ '--w': (l.width + 0.84) / SHEET_REF } as React.CSSProperties} onClick={() => { setLayoutId(l.id); setView('flat') }}>
+                    <button key={l.id} className={`all-cell ${l.id === layout.id ? 'on' : ''}`} style={{ '--w': (l.width + 0.84) / SHEET_REF } as React.CSSProperties} onClick={() => { setLayoutId(l.id); go('flat') }}>
                       <Thumb kit={p} layoutId={l.id} legends={legends} />
                       <span><b>{pad2(i + 1)}</b> {l.name}</span>
                     </button>
@@ -552,7 +584,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               <div className="stage-tools">
                 <div className="seg">
                   {VIEWS.map((v) => (
-                    <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                    <button key={v} className={view === v ? 'on' : ''} onClick={() => go(v)}>
                       {v === 'flat' ? 'Flat' : v === '3d' ? '3D' : <>All<span className="more"> layouts</span></>}
                     </button>
                   ))}

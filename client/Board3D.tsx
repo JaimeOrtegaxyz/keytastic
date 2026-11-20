@@ -530,7 +530,9 @@ function disposeBoard(g: THREE.Group) {
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; shoot?: React.RefObject<Shoot | null> }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+  const ready = useRef(onReady)
+  ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
@@ -585,9 +587,16 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, shoot }:
     ro.observe(el)
     resize()
     let raf = 0
+    let drawn = false
     const loop = () => {
       controls.update()
       renderer.render(scene, camera)
+      // The first frame with the board in it is the slow one (shaders, the shadow map). Only now is there a picture
+      // to show, so the editor is told and can fade the scene in.
+      if (!drawn && ctx.current?.board) {
+        drawn = true
+        ready.current?.()
+      }
       raf = requestAnimationFrame(loop)
     }
     loop()
