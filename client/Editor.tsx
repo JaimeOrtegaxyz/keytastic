@@ -5,8 +5,8 @@ import { kitState, layoutStats, resolveColorId, uid, type KitState, type Proposa
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
-import { Board3D, type Shoot } from './Board3D.tsx'
-import { BarSlider, Confirm, Field, LayoutDial, Roll, useLayoutId, useProximity } from './kit.tsx'
+import { Board3D, LIGHTINGS, type Shoot } from './Board3D.tsx'
+import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
 type Tool = 'paint' | 'erase' | 'pick'
@@ -406,6 +406,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
       settle(v)
     } else setUnder(null)
   }
+  /** A change to how the 3D scene is dressed. It shows nowhere else, so it also brings the 3D view up. */
+  const scene = (fn: (d: Proposal) => void) => {
+    apply('scene', fn, false)
+    if (view !== '3d') go('3d')
+  }
   const mid = view !== '3d' ? view : under !== '3d' ? under : null // what the stage draws in the flow, under the 3D layer
   const brushName = p.colors.find((c) => c.id === brush)?.name ?? 'a color'
   const targetName = target === 'base' ? 'the base kit' : `“${p.addons.find((a) => a.id === target)?.name ?? ''}”`
@@ -572,6 +577,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
               <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#dae0e7'), false)}>Neutral</button>
             </div>
+            {/* this only shows in the 3D view, so choosing one goes there */}
+            <div className="dabs">
+              <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'studio'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
+            </div>
           </section>
         </aside>
 
@@ -615,7 +624,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>

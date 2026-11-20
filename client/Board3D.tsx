@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { KEYS } from '../shared/keys.ts'
 import polygonClipping from 'polygon-clipping'
 import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
@@ -212,20 +213,66 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
 /** Slider position (0 to 100, 50 in the middle) to the value the tone mapper reads. */
 const lightUniform = (light: number) => (light <= 50 ? DIM + (KNEE - DIM) * (light / 50) : KNEE + (light - 50) / 50)
 
-/** A photo-studio surround baked into an environment map: big overhead softbox, strip lights, dark room. */
-function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+// Nothing in the scene glows. A lighting is an environment map that every material is lit and reflected by: a
+// picture of a whole room, lamps included. "Softbox" is drawn here, a sphere for the ambient level and a few bright
+// panels, baked on first use. The others are photographs of real photo studios (HDR panoramas from Poly Haven, CC0,
+// in client/public/lighting/), halved to 512 by 256, which is plenty for lighting, and turned so that their main
+// lamp stands behind and to the left of the board like Softbox's. They are fetched when first chosen.
+// One directional light is added on top, only because an environment map cannot cast shadows.
+export type LightingId = 'studio' | 'highkey' | 'octabox' | 'strips'
+export const LIGHTINGS: { id: LightingId; name: string }[] = [
+  { id: 'studio', name: 'Softbox' },
+  { id: 'highkey', name: 'High key' },
+  { id: 'octabox', name: 'Octabox' },
+  { id: 'strips', name: 'Strips' },
+]
+type RGB = [number, number, number]
+type Rig = {
+  /** a photographed studio, by file name; or the drawn one: */
+  hdr?: string
+  room?: RGB // radiance of everything that is not a panel
+  panels?: { size: [number, number]; at: [number, number, number]; glow: RGB }[] // each one faces the board
+  /** how strongly the environment lights the scene: the photographs are several times brighter than the drawn room */
+  env: number
+  /**
+   * The shadow-casting light. `from` is where it stands, measured from the board's centre: across as a share of the
+   * board's width, then up and back in units. `aim` instead gives a bearing and a height in degrees (0 is the board's
+   * right, -90 straight behind it), for the photographs, whose lamp is where it was in the room.
+   */
+  key: { color: string; power: number; from?: [number, number, number]; aim?: [number, number] }
+}
+const grey = (v: number): RGB => [v, v, v]
+const KEY_BEARING = -132 // where the photographs' main lamp is turned to, and Softbox's key stands
+const RIGS: Record<LightingId, Rig> = {
+  // a dark room, a big overhead softbox, strip lights front and sides
+  studio: {
+    room: [0.14, 0.14, 0.15],
+    panels: [
+      { size: [10, 7], at: [0, 9, -3], glow: grey(1.6) }, // overhead softbox, a little behind the board
+      { size: [16, 3], at: [0, 3, 11], glow: grey(2.4) }, // low front strip: catches the front faces of the caps
+      { size: [2.5, 9], at: [-12, 4, 2], glow: grey(1.8) }, // left edge light
+      { size: [2.5, 9], at: [12, 5, -2], glow: grey(0.8) }, // right fill
+    ],
+    env: 1,
+    key: { color: '#ffffff', power: 1.4, from: [-0.35, 16, -7] },
+  },
+  // a white cyclorama lit by four softboxes: bright, even, soft shadows (studio_small_08)
+  highkey: { hdr: 'highkey', env: 0.85, key: { color: '#ffffff', power: 0.9, aim: [KEY_BEARING, 52] } },
+  // a dark studio with one bare lamp high behind and a large octabox filling from the front right: more contrast (studio_small_03)
+  octabox: { hdr: 'octabox', env: 0.16, key: { color: '#ffffff', power: 0.95, aim: [KEY_BEARING, 44] } },
+  // a pale room with two tall strip lights and a small octabox: long clean reflections (monochrome_studio_02)
+  strips: { hdr: 'strips', env: 1.45, key: { color: '#fff8f0', power: 1.3, aim: [KEY_BEARING, 50] } },
+}
+
+function environment(renderer: THREE.WebGLRenderer, rig: Rig): THREE.Texture {
   const s = new THREE.Scene()
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.14, 0.14, 0.15), side: THREE.BackSide })))
-  const panel = (w: number, h: number, at: [number, number, number], radiance: number) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(radiance, radiance, radiance), side: THREE.DoubleSide }))
-    m.position.set(...at)
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(...(rig.room ?? grey(0.14))), side: THREE.BackSide })))
+  for (const p of rig.panels ?? []) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(...p.size), new THREE.MeshBasicMaterial({ color: new THREE.Color(...p.glow), side: THREE.DoubleSide }))
+    m.position.set(...p.at)
     m.lookAt(0, 0, 0)
     s.add(m)
   }
-  panel(10, 7, [0, 9, -3], 1.6) // overhead softbox, a little behind the board
-  panel(16, 3, [0, 3, 11], 2.4) // low front strip: catches the front faces of the caps
-  panel(2.5, 9, [-12, 4, 2], 1.8) // left edge light
-  panel(2.5, 9, [12, 5, -2], 0.8) // right fill
   const pmrem = new THREE.PMREMGenerator(renderer)
   const tex = pmrem.fromScene(s, 0.03).texture
   pmrem.dispose()
@@ -534,6 +581,19 @@ function portParts(W: number): THREE.Mesh[] {
   return [floor, shell, tongue]
 }
 
+/** Stands the key light where the lighting's rig puts it for this board, and refits its shadow. */
+function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig }) {
+  if (!c.board) return
+  const [W, D] = c.board.userData.size as [number, number]
+  const { from, aim: toward } = c.rig.key
+  if (toward) {
+    const a = THREE.MathUtils.degToRad(toward[0]), e = THREE.MathUtils.degToRad(toward[1])
+    c.light.position.set(W / 2 + 20 * Math.cos(e) * Math.cos(a), 20 * Math.sin(e), D / 2 + 20 * Math.cos(e) * Math.sin(a))
+  } else if (from) c.light.position.set(W / 2 + W * from[0], from[1], D / 2 + from[2])
+  c.light.target.position.set(W / 2, 0, D / 2)
+  fitShadow(c.light, c.board)
+}
+
 /** Fit the light's shadow frustum to the board, so the whole shadow map is spent on it. */
 function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D) {
   board.updateMatrixWorld(true)
@@ -689,14 +749,14 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'studio', shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
   const blurNow = useRef(blur) // 0 is off
   const ready = useRef(onReady)
   ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
   const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean; rig: Rig; envs: Map<LightingId, THREE.Texture> } | null>(null)
 
   useEffect(() => {
     const el = host.current!
@@ -708,13 +768,13 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     renderer.toneMapping = THREE.CustomToneMapping
     el.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
-    const env = studioEnvironment(renderer)
-    scene.environment = env
+    // environment maps are baked when first asked for and kept for as long as this view lives
+    const envs = new Map<LightingId, THREE.Texture>()
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 400)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
     controls.maxPolarAngle = Math.PI / 2 - 0.05
-    // one key light for cast shadows; everything else comes from the studio environment
+    // one key light for cast shadows; everything else comes from the environment (see RIGS)
     const light = new THREE.DirectionalLight(0xffffff, 1.4)
     light.castShadow = true
     // a large map fitted tightly to the board (see fitShadow) keeps the edge fine; the filter takes only five
@@ -735,7 +795,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     contact.position.y = FLOOR_Y + 0.002
     contact.renderOrder = 1
     scene.add(contact)
-    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true }
+    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true, rig: RIGS.studio, envs }
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
       if (!w || !h) return
@@ -896,7 +956,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       }
       dot.remove()
       if (ctx.current?.board) disposeBoard(ctx.current.board)
-      env.dispose()
+      for (const e of envs.values()) e.dispose()
       renderer.dispose()
       el.removeChild(renderer.domElement)
       ctx.current = null
@@ -924,9 +984,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       c.controls.minDistance = 4
       c.controls.maxDistance = dist * 2.2
     }
-    c.light.position.set(W / 2 - W * 0.35, 16, D / 2 - 7)
-    c.light.target.position.set(W / 2, 0, D / 2)
-    fitShadow(c.light, c.board)
+    aim(c)
     // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
     const fw = W + 2 * CASE_M, fd = (D + 2 * CASE_M) * Math.cos(TYPING_ANGLE)
     c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
@@ -935,6 +993,53 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.stale = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends])
+
+  // the lighting: its environment map (baked or fetched on first use, then kept), and the key light that goes with it
+  useEffect(() => {
+    const c = ctx.current
+    if (!c) return
+    const id = lighting in RIGS ? lighting : 'studio' // an older proposal may name a lighting that is gone
+    const rig = RIGS[id]
+    const use = (env: THREE.Texture) => {
+      c.rig = rig
+      c.scene.environment = env
+      c.scene.environmentIntensity = rig.env
+      c.light.color.set(rig.key.color)
+      c.light.intensity = rig.key.power
+      aim(c)
+      c.stale = true
+    }
+    const drawn = () => {
+      let env = c.envs.get('studio')
+      if (!env) c.envs.set('studio', (env = environment(c.renderer, RIGS.studio)))
+      return env
+    }
+    const have = c.envs.get(id)
+    if (have) return use(have)
+    if (!rig.hdr) return use(drawn())
+    // nothing is lit without an environment: until the photograph arrives a scene that has none borrows the drawn one
+    if (!c.scene.environment) {
+      c.scene.environment = drawn()
+      c.scene.environmentIntensity = 1
+    }
+    let live = true
+    new HDRLoader().loadAsync(`/lighting/${rig.hdr}.hdr`).then(
+      (pano) => {
+        if (ctx.current !== c) return pano.dispose()
+        pano.mapping = THREE.EquirectangularReflectionMapping
+        const pmrem = new THREE.PMREMGenerator(c.renderer)
+        const env = pmrem.fromEquirectangular(pano).texture
+        pmrem.dispose()
+        pano.dispose()
+        c.envs.set(id, env)
+        if (live) use(env)
+      },
+      (e) => console.error('lighting', id, e),
+    )
+    return () => {
+      live = false
+    }
+  }, [lighting])
 
   useEffect(() => {
     const c = ctx.current
