@@ -296,5 +296,5 @@ export function renderSheet(p: KitState, layoutIds: string[], unit = 36, legends
     y += height + 16
     W = Math.max(W, width)
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(W + 24)}" height="${Math.ceil(y)}" viewBox="0 0 ${Math.ceil(W + 24)} ${Math.ceil(y)}"><rect width="100%" height="100%" fill="#f4f2ee"/>${parts.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(W + 24)}" height="${Math.ceil(y)}" viewBox="0 0 ${Math.ceil(W + 24)} ${Math.ceil(y)}"><rect width="100%" height="100%" fill="#eff1f4"/>${parts.join('')}</svg>`
 }

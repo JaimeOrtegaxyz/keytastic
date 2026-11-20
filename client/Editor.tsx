@@ -444,7 +444,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               </label>
               <div className="spacer" />
               {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
-              <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#e2e2e2'), false)}>Neutral</button>
+              <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#dae0e7'), false)}>Neutral</button>
             </div>
           </section>
         </aside>

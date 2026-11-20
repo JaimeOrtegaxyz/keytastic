@@ -528,7 +528,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
     controls.enableDamping = true
     controls.maxPolarAngle = Math.PI / 2 - 0.05
     // one key light for cast shadows; everything else comes from the studio environment
-    const light = new THREE.DirectionalLight(0xfff6ea, 1.4)
+    const light = new THREE.DirectionalLight(0xffffff, 1.4)
     light.castShadow = true
     // a large map fitted tightly to the board (see fitShadow) keeps the edge fine; the filter takes only five
     // samples, so a wide radius turns the penumbra into visible grain
@@ -537,7 +537,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, exposure = 1 }: { ki
     light.shadow.normalBias = 0.015
     light.shadow.radius = 2
     scene.add(light, light.target)
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(300, 48), new THREE.MeshStandardMaterial({ color: '#dddddd', roughness: 0.92, metalness: 0 }))
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(300, 48), new THREE.MeshStandardMaterial({ color: '#d3d8df', roughness: 0.92, metalness: 0 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.y = FLOOR_Y
     ground.receiveShadow = true

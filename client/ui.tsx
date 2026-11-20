@@ -34,9 +34,9 @@ export function Icon({ name, size = 18, fill = false }: { name: keyof typeof PAT
 }
 
 /** Black or white, whichever reads on this colour. */
-export const inkOn = (hex: string) => (luminance(hex) > 0.42 ? '#0c0c0c' : '#ffffff')
+export const inkOn = (hex: string) => (luminance(hex) > 0.42 ? '#0a0c10' : '#ffffff')
 
-const NEUTRAL = '#dcdcdc'
+const NEUTRAL = '#d3d8df'
 
 /** The colour a proposal is presented on: its own choice, else the most vivid colour of its base kit. */
 export function posterColor(p: Pick<Proposal, 'backdrop' | 'colors' | 'base' | 'assign'>): string {
