@@ -278,6 +278,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .strip i:hover { transform: scaleY(1.75); }
 .strip i.off { opacity: 0.28; }
 .strip-row > span { font-size: 11px; font-weight: 700; line-height: 1; opacity: 0.62; white-space: nowrap; }
+/* a changing list (Flip): the copies of what just left sit under the cards that are moving in */
+.flip { position: relative; }
+.flip-ghosts { position: absolute; inset: 0; pointer-events: none; }
 .card.fresh { animation: card-in 0.5s var(--lift) backwards; }
 @keyframes card-in { from { opacity: 0; transform: scale(0.96); } }
 

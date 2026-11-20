@@ -3,7 +3,7 @@ import { LAYOUTS } from '../shared/layouts.ts'
 import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
-import { Confirm, LayoutDial, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
+import { Confirm, Flip, LayoutDial, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
 import { Icon, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
 
 const IDEAS = ['a sleepy frog', 'a slice of pizza', 'a lighthouse at dusk', 'a cassette tape', 'a panda eating bamboo', 'a cut avocado', 'a ladybird', 'a sunset over water', 'a cup of ramen', 'a ghost', 'an owl at night', 'a kiwi cross-section']
@@ -132,7 +132,7 @@ function Pending({ jobs, layoutId }: { jobs: Job[]; layoutId: string }) {
   const shown = live.find((j) => j.id === open)
   return (
     <section>
-      <h2 className="day">
+      <h2 className="day" data-flip="day:now">
         Now <span className="dim"><Roll value={live.filter((j) => j.status === 'running').length} /></span>
       </h2>
       <div className="grid">
@@ -140,7 +140,7 @@ function Pending({ jobs, layoutId }: { jobs: Job[]; layoutId: string }) {
           const running = job.status === 'running'
           const n = running ? Math.max(1, Math.min(8, job.expect ?? expected[job.id] ?? 1)) : 1
           return Array.from({ length: n }, (_, i) => (
-            <div key={`${job.id}-${i}`} className={`card pending ${job.status}`} role="button" tabIndex={0} title="Show the log" onClick={() => setOpen(open === job.id ? null : job.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(open === job.id ? null : job.id)}>
+            <div key={`${job.id}-${i}`} data-flip={`${job.id}-${i}`} className={`card pending ${job.status}`} role="button" tabIndex={0} title="Show the log" onClick={() => setOpen(open === job.id ? null : job.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(open === job.id ? null : job.id)}>
               <div className="card-top">
                 <span className="flag">
                   <i className={`dot ${running ? 'live' : ''}`} /> {running ? (job.kind === 'daily' ? 'Scouting' : 'Generating') : 'Failed'}
@@ -190,7 +190,7 @@ function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; n
   const bg = posterColor(p)
   const litColor = used.find((c) => c.id === lit)
   return (
-    <a className={`card ${fresh ? 'fresh' : ''}`} data-id={p.id} href={`#/p/${p.id}`} style={{ '--bg': bg, '--on': inkOn(bg) } as React.CSSProperties}>
+    <a className={`card ${fresh ? 'fresh' : ''}`} data-id={p.id} data-flip={p.id} href={`#/p/${p.id}`} style={{ '--bg': bg, '--on': inkOn(bg) } as React.CSSProperties}>
       {/* point at a colour in the strip and the board shows only the caps of that colour */}
       {litColor && <style>{`.card[data-id="${p.id}"] .key:not([data-c="${litColor.hex.slice(1)}"]) { opacity: 0.16; }`}</style>}
       <div className="card-top">
@@ -286,6 +286,8 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
     return out
   }, [proposals, filter, q])
   const shown = days.reduce((n, d) => n + d.items.length, 0)
+  // everything that decides which cards are on the page and in what order; when it changes, the grid moves as one
+  const sig = [...jobs.filter((j) => j.kind !== 'refine').map((j) => `${j.id}:${j.status}:${j.expect ?? ''}`), ...days.map((d) => `${d.label}=${d.items.map((p) => p.id).join(',')}`)].join('|')
 
   const star = async (p: Proposal) => {
     const full = await api.get(p.id)
@@ -323,13 +325,14 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
       {/* one dial for every card: scrub it and the whole gallery changes layout */}
       <LayoutDial layoutId={layoutId} onChange={setLayoutId} className="pinned" />
 
+      <Flip sig={sig}>
       <Pending jobs={jobs} layoutId={layoutId} />
 
-      {loaded && !shown && <p className="empty">{proposals.length ? 'Nothing matches.' : 'Nothing here yet. Describe an idea above, or switch on the daily scout in Settings.'}</p>}
+      {loaded && !shown && <p className="empty" data-flip="empty">{proposals.length ? 'Nothing matches.' : 'Nothing here yet. Describe an idea above, or switch on the daily scout in Settings.'}</p>}
 
       {days.map((day) => (
         <section key={day.label}>
-          <h2 className="day">
+          <h2 className="day" data-flip={`day:${day.label}`}>
             {day.label} <span className="dim"><Roll value={day.items.length} /></span>
           </h2>
           <div className="grid">
@@ -339,6 +342,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
           </div>
         </section>
       ))}
+      </Flip>
     </main>
   )
 }

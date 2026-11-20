@@ -2,7 +2,8 @@
 //   - numbers roll to their new value instead of swapping (Roll)
 //   - things swell toward the pointer and settle behind it (useProximity: tool dock, layout dial, bar sliders)
 //   - a control opens as one object instead of spawning a popup (Seek, Confirm)
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+//   - a list changes as one move, never a cut: what stays glides, what leaves sinks, what arrives comes up in order (Flip)
+import { Component, createRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
 import { Icon, pad2 } from './ui.tsx'
 
@@ -389,4 +390,95 @@ export function TimeCells({ hour, minute, onChange, label }: { hour: number; min
       {cell(3)}
     </label>
   )
+}
+
+// ---------- list changes ----------
+
+type Box = { x: number; y: number; w: number; h: number; el: HTMLElement }
+type FlipProps = { sig: string; className?: string; children: ReactNode }
+
+const stillness = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const curve = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+/** Runs a keyframe animation, falling back to a plain curve where the easing string is not understood. */
+function play(el: HTMLElement, frames: Keyframe[], o: KeyframeAnimationOptions): Animation {
+  try {
+    return el.animate(frames, { ...o, id: 'flip' })
+  } catch {
+    return el.animate(frames, { ...o, id: 'flip', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+  }
+}
+
+/**
+ * A list that changes as one move instead of a cut. Whenever `sig` changes, every `[data-flip]` inside is compared
+ * with where it stood before: what stays glides to its new place, what leaves sinks away where it was (a copy of
+ * it, left behind for the moment), and what arrives comes up after, one beat apart, in reading order.
+ * It writes `translate` and `scale`, never `transform`, so a hover lift on the same element is not fought over.
+ */
+export class Flip extends Component<FlipProps> {
+  root = createRef<HTMLDivElement>()
+  ghosts = createRef<HTMLDivElement>()
+
+  measure(): Map<string, Box> {
+    const out = new Map<string, Box>()
+    const root = this.root.current
+    if (!root) return out
+    const o = root.getBoundingClientRect()
+    for (const el of root.querySelectorAll<HTMLElement>('[data-flip]')) {
+      const r = el.getBoundingClientRect()
+      out.set(el.dataset.flip!, { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height, el })
+    }
+    return out
+  }
+
+  // where everything is on screen right now, a move in flight included, just before the list changes
+  getSnapshotBeforeUpdate(prev: FlipProps): Map<string, Box> | null {
+    return prev.sig === this.props.sig || stillness() ? null : this.measure()
+  }
+
+  componentDidUpdate(_props: FlipProps, _state: unknown, before: Map<string, Box> | null) {
+    const root = this.root.current
+    const ghosts = this.ghosts.current
+    if (!before || !root || !ghosts) return
+    // the new layout has to be measured at rest
+    for (const el of root.querySelectorAll<HTMLElement>('[data-flip]')) for (const a of el.getAnimations()) if (a.id === 'flip') a.cancel()
+    const after = this.measure()
+    const arrive = curve('--arrive')
+    const spring = curve('--spring')
+
+    let left = 0
+    for (const [key, b] of before) {
+      if (after.has(key)) continue
+      left++
+      const ghost = b.el.cloneNode(true) as HTMLElement
+      ghost.removeAttribute('data-flip')
+      ghost.classList.remove('fresh')
+      Object.assign(ghost.style, { position: 'absolute', left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, margin: '0' })
+      ghosts.append(ghost)
+      const out = play(ghost, [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.94 }], { duration: 240, easing: arrive, fill: 'forwards' })
+      out.onfinish = out.oncancel = () => ghost.remove()
+    }
+
+    let n = 0
+    for (const [key, a] of after) {
+      const b = before.get(key)
+      if (b) {
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        if (Math.abs(dx) + Math.abs(dy) >= 1) play(a.el, [{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 480, easing: spring })
+        continue
+      }
+      // arrivals wait for the leavers to clear, then come up a beat apart
+      const card = a.el.classList.contains('card')
+      play(a.el, [{ opacity: 0, translate: '0 14px', scale: card ? 0.96 : 1 }, { opacity: 1, translate: '0 0', scale: 1 }], { duration: 460, easing: arrive, fill: 'backwards', delay: (left ? 90 : 0) + Math.min(n++, 10) * 32 })
+    }
+  }
+
+  render() {
+    return (
+      <div ref={this.root} className={`flip ${this.props.className ?? ''}`}>
+        <div ref={this.ghosts} className="flip-ghosts" aria-hidden />
+        {this.props.children}
+      </div>
+    )
+  }
 }
