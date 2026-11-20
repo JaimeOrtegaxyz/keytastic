@@ -24,7 +24,7 @@ export function Board(props: {
   const { kit, layoutId, legends } = props
   // soft shadows and grain are costly to redraw, so a drag across keys paints on the plain render and the full one returns on release
   const [dragging, setDragging] = useState(false)
-  const html = useMemo(() => renderSVG(kit, layoutId, { legends, unit: 60, quality: dragging ? 'lite' : 'full', room: true }), [kit, layoutId, legends, dragging])
+  const html = useMemo(() => renderSVG(kit, layoutId, { legends, unit: 60, quality: dragging ? 'lite' : 'full', room: true, hit: true }), [kit, layoutId, legends, dragging])
   const painting = useRef(false)
   const last = useRef<string | null>(null)
   return (

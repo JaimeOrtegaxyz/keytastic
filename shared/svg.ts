@@ -41,6 +41,8 @@ export type SvgOpts = {
   quality?: 'full' | 'lite'
   /** keep the margin a full render uses for the case's shadow, so switching quality does not resize the drawing */
   room?: boolean
+  /** each key answers the pointer over its whole cell, not just its cap, so crossing from one cap to the next never lands on nothing */
+  hit?: boolean
 }
 
 // Everything is drawn in fixed internal units (100 = 1u) and scaled by the viewBox, so shared
@@ -242,7 +244,8 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     const cl = `cl${key4(key.w, key.h)}`
     if (!iso && !defs.has(cl)) defs.set(cl, `<clipPath id="${cl}"><rect x="${GAP}" y="${GAP}" width="${n(key.w * U - 2 * GAP)}" height="${n(key.h * U - 2 * GAP)}" rx="${R_OUT}"/></clipPath>`)
     const legend = o.legends !== false && c.showLegend ? legendSvg(def.label, iso ? 12 : 0, BACK[key.p] ?? 7, key.w, c.legend) : ''
-    const inner = `<use href="#${id}"/>${legend}${HOMING.has(key.id) ? homingBar(key.w, key.p, c.hex) : ''}`
+    const cell = !o.hit ? '' : iso ? `<path d="${isoOutline(0, 0)}" fill="none" pointer-events="all"/>` : `<rect width="${n(key.w * U)}" height="${n(key.h * U)}" fill="none" pointer-events="all"/>`
+    const inner = `${cell}<use href="#${id}"/>${legend}${HOMING.has(key.id) ? homingBar(key.w, key.p, c.hex) : ''}`
     const rot = key.r ? ` transform="rotate(${key.r} ${n(key.rx * U)} ${n(key.ry * U)})"` : ''
     // data-c and the --kx/--ky position let the page light one colour or run a wave across the board with CSS alone
     caps.push(`<g class="key" data-key="${key.id}" data-c="${c.hex.slice(1)}" style="--kx:${n(key.x)};--ky:${n(key.y)}"${rot}><g transform="translate(${n(key.x * U)} ${n(key.y * U)})">${inner}</g></g>`)
