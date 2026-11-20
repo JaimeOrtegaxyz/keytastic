@@ -107,9 +107,10 @@ details[open] > summary[data-tip]::after { display: none; }
 
 /* layout dial: one tall tick per layout on a tape of short ones, a gap between families. Ticks up to the
    layout on show are dark, like the filled part of a slider, and every tick rises toward the pointer (--p).
-   Everything sits on a whole-pixel grid (--tick) so the lines stay crisp; the tape grows with its container. */
+   Everything sits on a whole-pixel grid (--tick) so the lines stay crisp. The tape stays short and next to the
+   readout whatever the width: every layout is a small move of the hand away. */
 .dial-wrap { container-type: inline-size; }
-.dial { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 20px; height: 54px; }
+.dial { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; gap: 20px; height: 54px; }
 .dial-now { display: flex; align-items: flex-end; gap: 8px; width: 200px; height: 54px; }
 .dial-num { margin-left: -0.04em; font-size: 72px; font-weight: 700; line-height: 0.76; letter-spacing: -0.065em; transition: color 0.12s; }
 .dial-label { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-width: 0; }
@@ -117,7 +118,7 @@ details[open] > summary[data-tip]::after { display: none; }
 .dial-name { margin-bottom: -1px; font-size: 16px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; transition: color 0.12s; }
 .dial-name small { display: none; margin-left: 6px; font-size: 12px; letter-spacing: -0.01em; color: var(--grey); }
 .dial-now.peek .dial-num, .dial-now.peek .dial-name { color: var(--grey); }
-.dial-track { --tick: 4px; justify-self: end; display: flex; height: 54px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.dial-track { --tick: 4px; display: flex; height: 54px; user-select: none; -webkit-user-select: none; touch-action: none; }
 .stop { position: relative; flex: none; width: calc(var(--tick) * 4); height: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .stop.first:not(:first-child) { margin-left: calc(var(--tick) * 2); }
 .ticks { position: absolute; left: 0; right: 0; bottom: 22px; height: 32px; display: flex; align-items: flex-end; pointer-events: none; }
@@ -129,7 +130,7 @@ details[open] > summary[data-tip]::after { display: none; }
 .stop.on .tick.major ~ .tick { opacity: 0.24; }
 .family { position: absolute; left: 0; bottom: 0; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; color: var(--grey); pointer-events: none; transition: color 0.12s; }
 .stop.in .family { color: var(--ink); }
-.dial-nav { display: flex; gap: 8px; }
+.dial-nav { display: flex; gap: 8px; justify-self: end; }
 @container (max-width: 639px) { .dial-track { visibility: hidden; } }
 @container (min-width: 740px) {
   .dial { gap: 28px; }
@@ -137,14 +138,9 @@ details[open] > summary[data-tip]::after { display: none; }
   .family { font-size: 11px; }
 }
 @container (min-width: 880px) {
-  .dial-track { --tick: 6px; }
   .dial-now { width: 260px; }
   .dial-name small { display: inline; }
 }
-@container (min-width: 960px) { .dial-track { --tick: 7px; } }
-@container (min-width: 1040px) { .dial-track { --tick: 8px; } }
-@container (min-width: 1200px) { .dial-track { --tick: 10px; } }
-@container (min-width: 1440px) { .dial-track { --tick: 13px; } }
 
 /* bar slider: thin bars and no thumb. The bright ones are the value and they rise under the hand */
 .bars { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 2px; outline: 0; cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
