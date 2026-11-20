@@ -369,7 +369,7 @@ details[open] > summary[data-tip]::after { display: none; }
 .stage-label a { text-decoration: none; white-space: nowrap; transition: opacity 0.15s; }
 .stage-label a:hover { opacity: 0.55; }
 .save-state { font-size: 12px; font-weight: 700; letter-spacing: 0; color: var(--grey); white-space: nowrap; }
-.stage { --title: clamp(40px, min(4.6vw, 8.4vh), 76px); position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 30px; padding: 18px 24px 16px; background: var(--bg); color: var(--on); transition: background 0.25s, color 0.25s; }
+.stage { --title: clamp(40px, min(4.6vw, 8.4vh), 76px); --chip: color-mix(in srgb, var(--on) 84%, var(--bg)); position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 30px; padding: 18px 24px 16px; background: var(--bg); color: var(--on); transition: background 0.25s, color 0.25s; }
 .stage-top { position: relative; z-index: 3; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .stage-id { flex: 1 1 0; min-width: 0; }
 /* the name is exactly as wide as its text: a hidden copy sizes the cell the input fills */
@@ -438,19 +438,20 @@ details[open] > summary[data-tip]::after { display: none; }
 .seg { display: inline-flex; padding: 4px; border-radius: 99px; background: color-mix(in srgb, currentColor 10%, transparent); }
 .seg button { height: 30px; border: 0; background: none; color: inherit; font-weight: 700; font-size: 13px; letter-spacing: -0.01em; padding: 0 14px; border-radius: 99px; opacity: 0.6; white-space: nowrap; transition: opacity 0.15s; }
 .seg button:hover { opacity: 1; }
-.seg button.on { background: var(--on); color: var(--bg); opacity: 1; }
+.seg button.on { background: var(--chip); color: var(--bg); opacity: 1; }
 .toggle { display: inline-flex; align-items: center; gap: 6px; height: 38px; border: 0; border-radius: 99px; padding: 0 15px; font-weight: 700; font-size: 13px; white-space: nowrap; color: inherit; background: color-mix(in srgb, currentColor 10%, transparent); opacity: 0.6; transition: opacity 0.15s; }
 .toggle:hover { opacity: 1; }
-.toggle.on { background: var(--on); color: var(--bg); opacity: 1; }
-/* flat like every other control: no drop shadow, only a hairline that shows on dark backdrops */
-.dock { display: inline-flex; align-items: center; gap: 2px; padding: 6px; border-radius: 99px; background: #0a0c10; color: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--on) 16%, transparent); }
+.toggle.on { background: var(--chip); color: var(--bg); opacity: 1; }
+/* the controls under the board sit in the poster's own colour, so the board stays the darkest thing on it:
+   a tinted track each, and one chip (--chip, the ink softened toward the backdrop) for what is selected */
+.dock { display: inline-flex; align-items: center; gap: 2px; padding: 6px; border-radius: 99px; background: color-mix(in srgb, currentColor 10%, transparent); }
 /* dimmed through colour, not opacity, so a button's label stays solid */
-.dock button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: rgba(255, 255, 255, 0.62); display: grid; place-items: center; padding: 0; transition: color 0.12s, background 0.12s, transform 0.1s; }
-.dock button:hover:not(:disabled) { color: #fff; background: rgba(255, 255, 255, 0.14); }
+.dock button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: none; color: color-mix(in srgb, var(--on) 62%, transparent); display: grid; place-items: center; padding: 0; transition: color 0.12s, background 0.12s, transform 0.1s; }
+.dock button:hover:not(:disabled) { color: var(--on); background: color-mix(in srgb, var(--on) 12%, transparent); }
 .dock button:active:not(:disabled) { transform: scale(0.93); }
-.dock button.on, .dock button.on:hover:not(:disabled) { background: #fff; color: #0a0c10; }
-.dock button:disabled { color: rgba(255, 255, 255, 0.22); }
-.dock .sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.25); margin: 0 6px; }
+.dock button.on, .dock button.on:hover:not(:disabled) { background: var(--chip); color: var(--bg); }
+.dock button:disabled { color: color-mix(in srgb, var(--on) 24%, transparent); }
+.dock .sep { width: 1px; height: 22px; background: color-mix(in srgb, var(--on) 20%, transparent); margin: 0 6px; }
 /* the icon under the pointer grows the most and its neighbours a little (--p), from the foot up */
 .dock button .icon { transform: translateY(calc(var(--p, 0) * -3px)) scale(calc(1 + var(--p, 0) * 0.3)); transform-origin: center bottom; transition: transform 0.42s var(--lift); }
 .dock [data-tip]::after { bottom: calc(100% + 13px); padding: 7px 11px; border-radius: 99px; background: #fff; color: #0a0c10; box-shadow: none; transition: opacity 0.16s var(--arrive), transform 0.16s var(--arrive); }
