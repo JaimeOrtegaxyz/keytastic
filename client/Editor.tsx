@@ -239,24 +239,32 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     const twin = mirror ? layout.mirror[keyId] : undefined
     apply(`stroke${stroke.current}`, (d) => {
       const addon = d.addons.find((a) => a.id === target)
-      const map = addon ? addon.overrides : d.assign
+      const rank = addon ? d.addons.indexOf(addon) : -1
+      // A stroke changes the cap you see. Where an add-on that is switched on covers the selected kit on a key, paint
+      // put into the selected kit would stay hidden under it, so the stroke lands on that add-on instead.
+      const kitFor = (id: string) => {
+        for (let i = d.addons.length - 1; i > rank; i--) if (d.addons[i].enabled && d.addons[i].overrides[id]) return d.addons[i].overrides
+        return addon ? addon.overrides : d.assign
+      }
       const touched = twin ? [keyId, twin] : [keyId]
-      // A cap that follows another one usually replaces it, but a few sit beside it on the same board
-      // (F13 next to F12, Alice's second B). Those keep the color they show: a stroke only changes the keys it crosses.
-      const shownAs = (id: string) => resolveColorId(d, id, !!addon)
-      const beside = layout.keys
-        .map((k) => k.id)
-        .filter((id) => !touched.includes(id) && inheritChain(id).slice(1).some((parent) => touched.includes(parent)))
-        .map((id) => [id, shownAs(id)] as const)
       for (const id of touched) {
+        const map = kitFor(id)
+        const layered = map !== d.assign
+        // A cap that follows another one usually replaces it, but a few sit beside it on the same board
+        // (F13 next to F12, Alice's second B). Those keep the color they show: a stroke only changes the keys it crosses.
+        const shownAs = (k: string) => resolveColorId(d, k, layered)
+        const beside = layout.keys
+          .map((k) => k.id)
+          .filter((k) => !touched.includes(k) && inheritChain(k).slice(1).includes(id))
+          .map((k) => [k, shownAs(k)] as const)
         if (mode === 'erase') delete map[id]
         else {
           map[id] = brush
           // painting a plain key with the base colour is the same as leaving it unassigned
-          if (!addon && brush === d.base && !KEYS[id].inherits) delete map[id]
+          if (!layered && brush === d.base && !KEYS[id].inherits) delete map[id]
         }
+        for (const [k, color] of beside) if (shownAs(k) !== color) map[k] = color
       }
-      for (const [id, color] of beside) if (shownAs(id) !== color) map[id] = color
     })
   }
 
@@ -307,6 +315,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
 
   const hoverDef = hover ? KEYS[hover] : null
+  const hoverKit = hover ? [...p.addons].reverse().find((a) => a.enabled && a.overrides[hover]) : undefined // the add-on whose cap is showing on that key
   const backdrop = posterColor(p)
   const usedInBase = new Set([p.base, ...Object.values(p.assign)])
   const layoutIndex = LAYOUTS.findIndex((l) => l.id === layout.id)
@@ -579,6 +588,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                   <>
                     <b>{hoverDef.label.replace('\n', ' ') || 'Space'}</b> {hoverDef.w}u{hoverDef.h > 1 ? ` × ${hoverDef.h}u` : ''}
                     {hoverDef.inherits && <> · follows {KEYS[hoverDef.inherits].label.replace('\n', ' ') || 'Space'} {KEYS[hoverDef.inherits].w}u{p.assign[hover] ? ', overridden' : ''}</>}
+                    {hoverKit && <> · in “{hoverKit.name}”</>}
                     {' · '}on {KEY_LAYOUTS[hover]?.length ?? 0} of {LAYOUTS.length} layouts
                   </>
                 ) : (
