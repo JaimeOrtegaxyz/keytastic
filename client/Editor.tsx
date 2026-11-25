@@ -381,7 +381,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     else setAsking(s.id)
   }
   // the drawing carries a margin for the case's shadow; the board is sized by the case itself, so its edges meet the poster's margins
-  const boardSize = svgSize(layout.id, { unit: 60, quality: 'full', room: true })
+  const boardSize = svgSize(layout.id, { unit: 60, quality: 'full' })
   const caseSize = svgSize(layout.id, { unit: 60 })
   /**
    * Changes the view with nothing blank in between. The 3D scene is a layer over the stage: going in, the flat view

@@ -433,7 +433,11 @@ details[open] > summary[data-tip]::after { display: none; }
    and the drawing's own shadow margin hangs into the padding */
 .board-wrap { --bw: min(calc(100cqw * var(--grow)), calc(100cqh * var(--ar)), calc(var(--units) * var(--umax, 66px))); width: var(--bw); margin: auto calc((100cqw - var(--bw)) / 2); }
 @media (min-width: 1900px) { .board-wrap { --umax: 78px; } }
-.board { touch-action: none; user-select: none; -webkit-user-select: none; }
+.board { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* three sheets, one over the other: the case and every shadow, the caps, the grain. The outer two hold the blurs and
+   the noise, so each keeps a layer of its own and painting a key redraws only the caps between them */
+.board .sheet + .sheet { position: absolute; inset: 0; }
+.board .sheet:first-child, .board .sheet:last-child { will-change: transform; pointer-events: none; }
 /* the board's shadows are part of the drawing itself */
 .board svg { display: block; width: 100%; height: auto; }
 .board .key { cursor: crosshair; }

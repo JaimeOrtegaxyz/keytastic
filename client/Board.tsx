@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import type { KitState } from '../shared/model.ts'
 import { renderSVG } from '../shared/svg.ts'
 
@@ -22,15 +22,18 @@ export function Board(props: {
   onHover?: (keyId: string | null) => void
 }) {
   const { kit, layoutId, legends } = props
-  // soft shadows and grain are costly to redraw, so a drag across keys paints on the plain render and the full one returns on release
-  const [dragging, setDragging] = useState(false)
-  const html = useMemo(() => renderSVG(kit, layoutId, { legends, unit: 60, quality: dragging ? 'lite' : 'full', room: true, hit: true }), [kit, layoutId, legends, dragging])
+  // Soft shadows and grain are costly to redraw and do not change as keys are painted, so the drawing is three stacked
+  // sheets and a stroke redraws only the caps. Each sheet keeps its object until its drawing changes: React writes the
+  // markup again whenever it is handed a new one.
+  const o = { legends, unit: 60, quality: 'full', hit: true } as const
+  const under = useMemo(() => ({ __html: renderSVG(kit, layoutId, { ...o, layer: 'under' }) }), [kit.caseColor, layoutId])
+  const caps = useMemo(() => ({ __html: renderSVG(kit, layoutId, { ...o, layer: 'caps' }) }), [kit, layoutId, legends])
+  const over = useMemo(() => ({ __html: renderSVG(kit, layoutId, { ...o, layer: 'over' }) }), [layoutId])
   const painting = useRef(false)
   const last = useRef<string | null>(null)
   return (
     <div
       className="board"
-      dangerouslySetInnerHTML={{ __html: html }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         const k = keyAt(e.clientX, e.clientY)
@@ -45,7 +48,6 @@ export function Board(props: {
         props.onHover?.(k)
         if (painting.current && k && k !== last.current) {
           last.current = k
-          setDragging(true)
           props.onStroke?.(k, e, false)
         }
       }}
@@ -53,10 +55,13 @@ export function Board(props: {
         if (painting.current) props.onStrokeEnd?.()
         painting.current = false
         last.current = null
-        setDragging(false)
       }}
       onPointerLeave={() => props.onHover?.(null)}
-    />
+    >
+      <div className="sheet" dangerouslySetInnerHTML={under} />
+      <div className="sheet" dangerouslySetInnerHTML={caps} />
+      <div className="sheet" dangerouslySetInnerHTML={over} />
+    </div>
   )
 }
 

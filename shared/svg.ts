@@ -39,8 +39,11 @@ export type SvgOpts = {
   title?: string
   /** 'full' adds soft shadows and grain (editor, exports); 'lite' keeps the same lighting without filters (thumbnails). */
   quality?: 'full' | 'lite'
-  /** keep the margin a full render uses for the case's shadow, so switching quality does not resize the drawing */
-  room?: boolean
+  /**
+   * Draw one sheet of the three a render is made of: the case with every shadow, the caps, the grain. Stacked they are
+   * the whole drawing, and only the caps change as keys are painted, so a page can leave the costly sheets alone.
+   */
+  layer?: 'under' | 'caps' | 'over'
   /** each key answers the pointer over its whole cell, not just its cap, so crossing from one cap to the next never lands on nothing */
   hit?: boolean
 }
@@ -199,7 +202,7 @@ const SHARED_DEFS =
 export function svgSize(layoutId: string, o: SvgOpts = {}): { width: number; height: number } {
   const layout: Layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   const k = (o.unit ?? 54) / U
-  const m = o.quality === 'full' || o.room ? 34 : 0
+  const m = o.quality === 'full' ? 34 : 0
   return { width: (layout.width * U + 2 * PAD + 2 * m) * k, height: (layout.height * U + 2 * PAD + 2 * m + (o.title ? 60 : 0)) * k }
 }
 
@@ -210,7 +213,8 @@ export function svgSize(layoutId: string, o: SvgOpts = {}): { width: number; hei
 export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): string {
   const layout: Layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   const full = o.quality === 'full'
-  const m = full || o.room ? 34 : 0 // room for the case's own shadow
+  const m = full ? 34 : 0 // room for the case's own shadow
+  const on = (layer: NonNullable<SvgOpts['layer']>) => !o.layer || o.layer === layer
   const titleH = o.title ? 60 : 0
   const cw = layout.width * U + 2 * PAD
   const ch = layout.height * U + 2 * PAD
@@ -233,7 +237,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   }
 
   const caps: string[] = []
-  for (const key of layout.keys) {
+  for (const key of on('caps') ? layout.keys : []) {
     const def = KEYS[key.id]
     const c = colorOf(p, key.id, o.withAddons !== false)
     const iso = def.shape === 'iso'
@@ -262,7 +266,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   out.push(`<defs>${SHARED_DEFS}${[...defs.values()].join('')}</defs>`)
   if (o.title) out.push(`<text x="${m + 4}" y="40" font-size="30" font-weight="600" fill="#888">${esc(o.title)}</text>`)
   out.push(`<g transform="translate(${m} ${m + titleH})">`)
-  if (o.showCase !== false) {
+  if (on('under') && o.showCase !== false) {
     // the case's own shadow on the desk, its chamfered edge, then its top surface
     if (full) out.push(`<rect x="12" y="30" width="${n(cw - 24)}" height="${n(ch - 16)}" rx="30" fill="#000" fill-opacity=".36" filter="url(#softer)"/>`)
     out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" fill="${shade(caseHex, -0.2)}"/>`)
@@ -270,19 +274,21 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     out.push(`<rect x="5" y="4" width="${n(cw - 10)}" height="${n(ch - 10)}" rx="22" fill="url(#${cg})"/>`)
   }
   out.push(`<g transform="translate(${PAD} ${PAD})">`)
-  if (o.showCase !== false) {
+  if (on('under') && o.showCase !== false) {
     // the well cut into the case: a lit chamfer on its lower-right lip, then the dark plate
     out.push(all(WELL, shade(caseHex, 0.25), 1.4, 2, 4))
     out.push(all(WELL, shade(caseHex, -0.3), -1, -1.4, 4))
     out.push(all(WELL, plate, 0, 0, 4))
   }
   // each cap's shadow: a broad soft one that reaches the case, a tighter one on the plate, a contact line
-  if (full) out.push(`<g filter="url(#wide)" opacity=".3">${all(0, '#000', 4, 11)}</g>`)
-  if (full) out.push(`<g filter="url(#soft)" opacity=".6">${all(1, '#000', 1.5, 5.5)}</g>`)
-  out.push(`<g opacity="${full ? '.4' : '.5'}">${all(0.5, '#000', 0.5, 2.2)}</g>`)
+  if (on('under')) {
+    if (full) out.push(`<g filter="url(#wide)" opacity=".3">${all(0, '#000', 4, 11)}</g>`)
+    if (full) out.push(`<g filter="url(#soft)" opacity=".6">${all(1, '#000', 1.5, 5.5)}</g>`)
+    out.push(`<g opacity="${full ? '.4' : '.5'}">${all(0.5, '#000', 0.5, 2.2)}</g>`)
+  }
   out.push(caps.join(''))
   out.push('</g>')
-  if (full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
+  if (on('over') && full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
   out.push('</g></svg>')
   return out.join('')
 }
