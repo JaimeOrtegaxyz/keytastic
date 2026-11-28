@@ -1,5 +1,5 @@
 import { KEYS, inheritChain } from './keys.ts'
-import { LAYOUT_BY_ID } from './layouts.ts'
+import { LAYOUT_BY_ID, type Layout } from './layouts.ts'
 
 export type Color = {
   id: string
@@ -78,6 +78,47 @@ export function colorOf(p: KitState, keyId: string, withAddons = true): Color {
 }
 
 const FALLBACK: Color = { id: '_', name: 'None', hex: '#cccccc', legend: '#333333', showLegend: true }
+
+/**
+ * Changes the caps you see, the way a brush does: each key takes a colour, or with null goes back to what is under it.
+ * `target` is the kit being painted: 'base', or the id of an add-on.
+ */
+export function paintKeys(d: KitState, layout: Layout, target: string, ops: Map<string, string | null>) {
+  const addon = d.addons.find((a) => a.id === target && a.enabled)
+  const rank = addon ? d.addons.indexOf(addon) : -1
+  // Where an add-on that is switched on covers the selected kit on a key, paint put into the selected kit would stay
+  // hidden under it, so it lands on that add-on instead.
+  const kitFor = (id: string) => {
+    for (let i = d.addons.length - 1; i > rank; i--) if (d.addons[i].enabled && d.addons[i].overrides[id]) return d.addons[i].overrides
+    return addon ? addon.overrides : d.assign
+  }
+  // a cap that follows another one is done after it, so it is weighed against what that one ends up showing
+  const order = [...ops.keys()].sort((a, b) => inheritChain(a).length - inheritChain(b).length)
+  for (const id of order) {
+    const color = ops.get(id) ?? null
+    const map = kitFor(id)
+    const layered = map !== d.assign
+    // A cap that follows another one usually replaces it, but a few sit beside it on the same board
+    // (F13 next to F12, Alice's second B). Those keep the color they show: only the keys named here change.
+    const shownAs = (k: string) => resolveColorId(d, k, layered)
+    const beside = layout.keys
+      .map((k) => k.id)
+      .filter((k) => !ops.has(k) && inheritChain(k).slice(1).includes(id))
+      .map((k) => [k, shownAs(k)] as const)
+    if (color === null) delete map[id]
+    else {
+      map[id] = color
+      // painting a plain key with the base colour is the same as leaving it unassigned
+      if (!layered && color === d.base && !KEYS[id].inherits) delete map[id]
+      // and a cap in an add-on that matches what is under it is no cap at all: the key drops out of the add-on
+      if (layered) {
+        delete map[id]
+        if (resolveColorId(d, id) !== color) map[id] = color
+      }
+    }
+    for (const [k, was] of beside) if (shownAs(k) !== was) map[k] = was
+  }
+}
 
 export function blankProposal(name = 'Untitled'): Proposal {
   const now = new Date().toISOString()

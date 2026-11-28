@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { KEYS, inheritChain } from '../shared/keys.ts'
+import { KEYS } from '../shared/keys.ts'
 import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
-import { kitState, layoutStats, resolveColorId, uid, type KitState, type Proposal } from '../shared/model.ts'
+import { kitState, layoutStats, paintKeys, resolveColorId, uid, type KitState, type Proposal } from '../shared/model.ts'
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
@@ -264,40 +264,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     }
     if (first) stroke.current++
     const twin = mirror ? layout.mirror[keyId] : undefined
-    apply(`stroke${stroke.current}`, (d) => {
-      const addon = d.addons.find((a) => a.id === target && a.enabled)
-      const rank = addon ? d.addons.indexOf(addon) : -1
-      // A stroke changes the cap you see. Where an add-on that is switched on covers the selected kit on a key, paint
-      // put into the selected kit would stay hidden under it, so the stroke lands on that add-on instead.
-      const kitFor = (id: string) => {
-        for (let i = d.addons.length - 1; i > rank; i--) if (d.addons[i].enabled && d.addons[i].overrides[id]) return d.addons[i].overrides
-        return addon ? addon.overrides : d.assign
-      }
-      const touched = twin ? [keyId, twin] : [keyId]
-      for (const id of touched) {
-        const map = kitFor(id)
-        const layered = map !== d.assign
-        // A cap that follows another one usually replaces it, but a few sit beside it on the same board
-        // (F13 next to F12, Alice's second B). Those keep the color they show: a stroke only changes the keys it crosses.
-        const shownAs = (k: string) => resolveColorId(d, k, layered)
-        const beside = layout.keys
-          .map((k) => k.id)
-          .filter((k) => !touched.includes(k) && inheritChain(k).slice(1).includes(id))
-          .map((k) => [k, shownAs(k)] as const)
-        if (mode === 'erase') delete map[id]
-        else {
-          map[id] = brush
-          // painting a plain key with the base colour is the same as leaving it unassigned
-          if (!layered && brush === d.base && !KEYS[id].inherits) delete map[id]
-          // and a cap in an add-on that matches what is under it is no cap at all: the key drops out of the add-on
-          if (layered) {
-            delete map[id]
-            if (resolveColorId(d, id) !== brush) map[id] = brush
-          }
-        }
-        for (const [k, color] of beside) if (shownAs(k) !== color) map[k] = color
-      }
-    })
+    const touched = twin ? [keyId, twin] : [keyId]
+    apply(`stroke${stroke.current}`, (d) => paintKeys(d, layout, target, new Map(touched.map((id) => [id, mode === 'erase' ? null : brush]))))
   }
 
   const addColor = () => {
