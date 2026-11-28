@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { KEYS } from '../shared/keys.ts'
 import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
-import { kitState, layoutStats, paintKeys, resolveColorId, uid, type KitState, type Proposal } from '../shared/model.ts'
+import { kitState, layoutStats, moveKeys, paintKeys, resolveColorId, slide, uid, type KitState, type Proposal } from '../shared/model.ts'
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
@@ -10,7 +10,7 @@ import { SURFACES } from './surfaces.ts'
 import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
-type Tool = 'paint' | 'erase' | 'pick'
+type Tool = 'paint' | 'erase' | 'pick' | 'move'
 type View = 'flat' | '3d' | 'all'
 
 function download(name: string, blob: Blob) {
@@ -38,7 +38,14 @@ const TOOLS: [Tool, string][] = [
   ['paint', 'Paint · B'],
   ['erase', 'Erase · E or Shift-click'],
   ['pick', 'Pick a color · I or Alt-click'],
+  ['move', 'Select keys and move them · V'],
 ]
+/**
+ * A selection that has been moved. It remembers the kit and the keys as they were when it was picked up, and every
+ * later step is taken from there: rows differ in how many keys they hold, so a move loses colours at the edges, and
+ * stepping back has to bring them home.
+ */
+type Lift = { base: string; keys: string[]; layoutId: string; target: string; n: number; dx: number; dy: number; out: Proposal | null }
 /** The contact sheet draws every layout at one scale: a TKL fills its cell. The drawn case is 0.84u wider than the keys. */
 const SHEET_REF = 18.25 + 0.84
 
@@ -100,6 +107,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const redo = useRef<string[]>([])
   const lastEdit = useRef({ kind: '', at: 0 })
   const stroke = useRef(0)
+  const [sel, setSel] = useState<string[]>([]) // the keys selected with the Move tool
+  const lift = useRef<Lift | null>(null)
+  const grab = useRef({ dx: 0, dy: 0 }) // how far the selection had already moved when a drag took hold of it
+  const hot = useRef<((e: KeyboardEvent) => boolean) | null>(null) // the Move tool's keys, while it has a selection
   const saveTimer = useRef(0)
 
   const load = useCallback(async () => {
@@ -170,6 +181,9 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     (from: string[], to: string[]) => {
       const state = from.pop()
       if (!state || !cur.current) return
+      // undoing a move puts the selection back on the keys it was picked up from
+      if (from === undo.current && lift.current?.out === cur.current) setSel(lift.current.keys)
+      lift.current = null
       to.push(JSON.stringify(kitState(cur.current)))
       lastEdit.current = { kind: '', at: 0 }
       apply('history', (d) => Object.assign(d, JSON.parse(state)), false)
@@ -186,9 +200,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
         e.shiftKey ? step(redo.current, undo.current) : step(undo.current, redo.current)
         return
       }
+      if (hot.current?.(e)) return e.preventDefault()
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'b') setTool('paint')
+      else if (k === 'v') setTool('move')
       else if (k === 'e') setTool('erase')
       else if (k === 'i') setTool('pick')
       else if (k === 'm') setMirror((v) => !v)
@@ -226,6 +242,12 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
       }
     }
   }, [jobs, refineJob, load])
+
+  // a selection belongs to the Move tool on one layout: it is let go when either changes
+  useEffect(() => {
+    lift.current = null
+    setSel((s) => (s.length ? [] : s))
+  }, [tool, layoutId, view])
 
   const stats = useMemo(() => (p ? layoutStats(p, layoutId) : null), [p, layoutId])
 
@@ -266,6 +288,47 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     const twin = mirror ? layout.mirror[keyId] : undefined
     const touched = twin ? [keyId, twin] : [keyId]
     apply(`stroke${stroke.current}`, (d) => paintKeys(d, layout, target, new Map(touched.map((id) => [id, mode === 'erase' ? null : brush]))))
+  }
+
+  const pickKeys = (keys: string[]) => {
+    lift.current = null
+    setSel(keys)
+  }
+  /** The move in progress, if the board is still as that move left it. */
+  const lifted = () => {
+    const l = lift.current
+    return l && l.out === cur.current && l.layoutId === layout.id && l.target === target ? l : null
+  }
+  /** Puts the selection `dx` keys across and `dy` rows down from where it was picked up. One move, however many steps, is one undo. */
+  const slideTo = (dx: number, dy: number, copy: boolean) => {
+    let l = lifted()
+    if (!l) {
+      if (!sel.length || !cur.current) return
+      l = lift.current = { base: JSON.stringify(kitState(cur.current)), keys: sel, layoutId: layout.id, target, n: ++stroke.current, dx: 0, dy: 0, out: cur.current }
+    }
+    const { base, keys } = l
+    const lands = dx || dy ? Object.keys(slide(layout, keys, dx, dy)) : keys
+    if (!lands.length) return // off the board altogether: it stays on the last keys it reached
+    apply(`stroke-move${l.n}`, (d) => {
+      Object.assign(d, JSON.parse(base))
+      if (dx || dy) moveKeys(d, layout, target, keys, dx, dy, copy)
+    })
+    Object.assign(l, { dx, dy, out: cur.current })
+    setSel(lands)
+  }
+  const onSlide = (dx: number, dy: number, copy: boolean, first: boolean) => {
+    if (first) grab.current = { dx: lifted()?.dx ?? 0, dy: lifted()?.dy ?? 0 }
+    slideTo(grab.current.dx + dx, grab.current.dy + dy, copy)
+  }
+  const moving = view === 'flat' && tool === 'move' && !refineJob
+  hot.current = !moving || !sel.length ? null : (e) => {
+    if (e.metaKey || e.ctrlKey) return false
+    const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key]
+    if (by) slideTo((lifted()?.dx ?? 0) + by[0], (lifted()?.dy ?? 0) + by[1], e.altKey)
+    else if (e.key === 'Escape') pickKeys([])
+    else if (e.key === 'Backspace' || e.key === 'Delete') apply('erase-keys', (d) => paintKeys(d, layout, target, new Map(sel.map((k) => [k, null]))))
+    else return false
+    return true
   }
 
   const addColor = () => {
@@ -602,7 +665,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 <div className={`board-wrap ${litHex || litKeys.length ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
                   {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
                   {!litHex && litKeys.length > 0 && <style>{`.board-wrap.lit .key${litKeys.map((k) => `:not([data-key="${k}"])`).join('')} { opacity: 0.22; }`}</style>}
-                  <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining ? undefined : onStroke} onHover={setHover} />
+                  <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining || tool === 'move' ? undefined : onStroke} picking={moving ? { keys: sel, onPick: pickKeys, onSlide } : undefined} onHover={setHover} />
                 </div>
               )}
               {mid === 'all' && (
@@ -664,6 +727,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                   <>Drag to orbit · scroll to zoom · right-drag to pan{focus ? ' · drag the ring to move the focus' : ''}</>
                 ) : view === 'all' ? (
                   <>One kit on all {LAYOUTS.length} layouts, drawn at the same scale. Click one to open it.</>
+                ) : tool === 'move' && sel.length ? (
+                  <><b>{sel.length} {sel.length === 1 ? 'key' : 'keys'}</b> selected. Drag them or press the arrow keys to move them · Alt copies · Delete erases · Esc lets go</>
+                ) : tool === 'move' ? (
+                  <>Drag a box over the keys to move: a row, a few rows, any block of them. Shift adds to the selection.</>
                 ) : hoverDef && hover ? (
                   <>
                     <b>{hoverDef.label.replace('\n', ' ') || 'Space'}</b> {hoverDef.w}u{hoverDef.h > 1 ? ` × ${hoverDef.h}u` : ''}

@@ -43,7 +43,9 @@ export type SvgOpts = {
    * Draw one sheet of the three a render is made of: the case with every shadow, the caps, the grain. Stacked they are
    * the whole drawing, and only the caps change as keys are painted, so a page can leave the costly sheets alone.
    */
-  layer?: 'under' | 'caps' | 'over'
+  layer?: 'under' | 'caps' | 'over' | 'marks'
+  /** the keys the 'marks' sheet rings: a fourth sheet, for showing which keys are selected */
+  marks?: string[]
   /** each key answers the pointer over its whole cell, not just its cap, so crossing from one cap to the next never lands on nothing */
   hit?: boolean
 }
@@ -230,10 +232,10 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     const t = `translate(${n(key.x * U + dx)} ${n(key.y * U + dy)})`
     return key.r ? `<g transform="translate(${dx} ${dy}) rotate(${key.r} ${n(key.rx * U)} ${n(key.ry * U)}) translate(${n(key.x * U)} ${n(key.y * U)})">${inner}</g>` : `<g transform="${t}">${inner}</g>`
   }
-  const outline = (key: PlacedKey, grow: number, fill: string, r = R_OUT + grow) => {
+  const outline = (key: PlacedKey, grow: number, fill: string, r = R_OUT + grow, more = '') => {
     const def = KEYS[key.id]
-    if (def.shape === 'iso') return `<path d="${isoOutline(GAP - grow, r)}" fill="${fill}"/>`
-    return `<rect x="${n(GAP - grow)}" y="${n(GAP - grow)}" width="${n(key.w * U - 2 * GAP + 2 * grow)}" height="${n(key.h * U - 2 * GAP + 2 * grow)}" rx="${n(r)}" fill="${fill}"/>`
+    if (def.shape === 'iso') return `<path d="${isoOutline(GAP - grow, r)}" fill="${fill}"${more}/>`
+    return `<rect x="${n(GAP - grow)}" y="${n(GAP - grow)}" width="${n(key.w * U - 2 * GAP + 2 * grow)}" height="${n(key.h * U - 2 * GAP + 2 * grow)}" rx="${n(r)}" fill="${fill}"${more}/>`
   }
 
   const caps: string[] = []
@@ -287,6 +289,12 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     out.push(`<g opacity="${full ? '.4' : '.5'}">${all(0.5, '#000', 0.5, 2.2)}</g>`)
   }
   out.push(caps.join(''))
+  if (o.layer === 'marks') {
+    // a white ring over a dark one, so it reads on a cap of any colour; every dark ring first, so none covers a white one
+    const picked = new Set(o.marks)
+    const ring = (more: string, fill = 'none') => layout.keys.filter((k) => picked.has(k.id)).map((k) => place(k, outline(k, 1, fill, undefined, more))).join('')
+    out.push(`<g pointer-events="none">${ring(' stroke="#0a0c10" stroke-opacity=".6" stroke-width="8"')}${ring(' fill-opacity=".16" stroke="#fff" stroke-width="3.5"', '#fff')}</g>`)
+  }
   out.push('</g>')
   if (on('over') && full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
   out.push('</g></svg>')

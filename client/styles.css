@@ -437,7 +437,10 @@ details[open] > summary[data-tip]::after { display: none; }
 /* three sheets, one over the other: the case and every shadow, the caps, the grain. The outer two hold the blurs and
    the noise, so each keeps a layer of its own and painting a key redraws only the caps between them */
 .board .sheet + .sheet { position: absolute; inset: 0; }
-.board .sheet:first-child, .board .sheet:last-child { will-change: transform; pointer-events: none; }
+.board .sheet:first-child, .board .sheet:last-of-type { will-change: transform; pointer-events: none; }
+/* the Move tool: rings on the selected keys, drawn between the caps and the grain, and the box that selects them */
+.board .marks { pointer-events: none; }
+.board .marquee { position: absolute; border: 1.5px dashed #fff; border-radius: 5px; background: rgb(255 255 255 / 0.16); box-shadow: 0 0 0 1px rgb(10 12 16 / 0.45); pointer-events: none; }
 /* the board's shadows are part of the drawing itself */
 .board svg { display: block; width: 100%; height: auto; }
 .board .key { cursor: crosshair; }
@@ -445,6 +448,8 @@ details[open] > summary[data-tip]::after { display: none; }
 .board text { pointer-events: none; }
 .tool-pick .board .key { cursor: copy; }
 .tool-erase .board .key { cursor: cell; }
+.tool-move .board { cursor: default; }
+.tool-move .board .key { cursor: inherit; }
 /* 3D: the scene fills the whole poster and the name and tools float over it */
 .view-3d .stage-top, .view-3d .stage-bottom { pointer-events: none; }
 .view-3d :is(.stage-top, .stage-bottom) :is(a, button, input, summary, .light, .menu > div) { pointer-events: auto; }

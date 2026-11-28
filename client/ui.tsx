@@ -18,6 +18,7 @@ import copy from '@material-symbols/svg-600/sharp/content_copy.svg?raw'
 import paint from '@material-symbols/svg-600/sharp/edit.svg?raw'
 import erase from '@material-symbols/svg-600/sharp/ink_eraser.svg?raw'
 import pick from '@material-symbols/svg-600/sharp/colorize.svg?raw'
+import move from '@material-symbols/svg-600/sharp/arrow_selector_tool.svg?raw'
 import mirror from '@material-symbols/svg-600/sharp/flip.svg?raw'
 import image from '@material-symbols/svg-600/sharp/image.svg?raw'
 import search from '@material-symbols/svg-600/sharp/search.svg?raw'
@@ -27,7 +28,7 @@ import down from '@material-symbols/svg-600/sharp/keyboard_arrow_down.svg?raw'
 // To add one, import its file from the same folder (names: fonts.google.com/icons) and list it in ICONS.
 const d = (svg: string) => svg.match(/ d="([^"]+)"/)?.[1] ?? ''
 const ICONS: Record<string, string> = Object.fromEntries(
-  Object.entries({ left, right, up, plus, minus, x, check, star, starFill, undo, redo, trash, download, copy, paint, erase, pick, mirror, image, search, down }).map(([name, svg]) => [name, d(svg)]),
+  Object.entries({ left, right, up, plus, minus, x, check, star, starFill, undo, redo, trash, download, copy, paint, erase, pick, move, mirror, image, search, down }).map(([name, svg]) => [name, d(svg)]),
 )
 
 export function Icon({ name, size = 18, fill = false }: { name: string; size?: number; fill?: boolean }) {
