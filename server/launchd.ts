@@ -2,12 +2,16 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DIRS, ROOT } from './store.ts'
+import { ROOT } from './store.ts'
 
 // The daily scout runs as a per-user launchd agent, so it fires without the app or a terminal open.
 // launchd runs a missed StartCalendarInterval job when the Mac next wakes.
 export const LABEL = 'com.keytastic.daily'
 const plist = path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`)
+// launchd opens this file itself before the job starts. Keep it out of ~/Documents: after a reboot macOS
+// stopped launchd from reopening a log there (com.apple.macl), so every run died silently with exit 78.
+// The job's own logs are still written to data/logs by the script.
+const launchdLog = path.join(os.homedir(), 'Library', 'Logs', 'keytastic-daily.log')
 const domain = `gui/${os.userInfo().uid}`
 
 function which(bin: string): string {
@@ -57,8 +61,8 @@ export function installDaily(hour: number, minute: number, args: string[] = []) 
   <dict><key>PATH</key>${str(PATH)}<key>KEYTASTIC_CLAUDE</key>${str(claude)}</dict>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>${Math.floor(hour)}</integer><key>Minute</key><integer>${Math.floor(minute)}</integer></dict>
-  <key>StandardOutPath</key>${str(path.join(DIRS.logs, 'launchd.log'))}
-  <key>StandardErrorPath</key>${str(path.join(DIRS.logs, 'launchd.log'))}
+  <key>StandardOutPath</key>${str(launchdLog)}
+  <key>StandardErrorPath</key>${str(launchdLog)}
   <key>ProcessType</key><string>Background</string>
 </dict>
 </plist>
