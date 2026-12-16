@@ -2,6 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { KEYS } from '../shared/keys.ts'
 import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
 import { kitState, layoutStats, moveKeys, paintKeys, resolveColorId, slide, uid, type KitState, type Proposal } from '../shared/model.ts'
+import { capForCode, paintableCode } from '../shared/physical.ts'
+import { encodeKit } from '../shared/share.ts'
+import { LEGEND_STYLES } from '../shared/legends.ts'
+import { legendFontFaces } from './fonts.ts'
+import { MAKERS, MAKER_BY_ID, nearestStock, stockAround, type MakerId } from '../shared/stock.ts'
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
@@ -10,7 +15,7 @@ import { SURFACES } from './surfaces.ts'
 import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
-type Tool = 'paint' | 'erase' | 'pick' | 'move'
+type Tool = 'paint' | 'erase' | 'pick' | 'move' | 'type'
 type View = 'flat' | '3d' | 'all'
 
 function download(name: string, blob: Blob) {
@@ -22,6 +27,9 @@ function download(name: string, blob: Blob) {
 }
 
 async function svgToPng(svg: string, scale = 2): Promise<Blob> {
+  // an SVG drawn as an image sees none of the page's fonts: the legend fonts it uses go inside it
+  const faces = await legendFontFaces(svg)
+  if (faces) svg = svg.replace(/^(<svg[^>]*>)/, `$1<style>${faces}</style>`)
   const img = new Image()
   img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   await img.decode()
@@ -39,6 +47,7 @@ const TOOLS: [Tool, string][] = [
   ['erase', 'Erase · E or Shift-click'],
   ['pick', 'Pick a color · I or Alt-click'],
   ['move', 'Select keys and move them · V'],
+  ['type', 'Paint by typing on your keyboard · T'],
 ]
 /**
  * A selection that has been moved. It remembers the kit and the keys as they were when it was picked up, and every
@@ -111,6 +120,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const lift = useRef<Lift | null>(null)
   const grab = useRef({ dx: 0, dy: 0 }) // how far the selection had already moved when a drag took hold of it
   const hot = useRef<((e: KeyboardEvent) => boolean) | null>(null) // the Move tool's keys, while it has a selection
+  const typer = useRef<((e: KeyboardEvent) => boolean) | null>(null) // the Type tool: the keyboard is the brush
+  const [press, setPress] = useState<{ id: string; n: number } | null>(null) // the cap just typed, which dips
+  const [miss, setMiss] = useState<string | null>(null) // a typed key the layout has no cap for
+  const missTimer = useRef(0)
   const saveTimer = useRef(0)
 
   const load = useCallback(async () => {
@@ -201,12 +214,14 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
         return
       }
       if (hot.current?.(e)) return e.preventDefault()
+      if (typer.current?.(e)) return e.preventDefault()
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'b') setTool('paint')
       else if (k === 'v') setTool('move')
       else if (k === 'e') setTool('erase')
       else if (k === 'i') setTool('pick')
+      else if (k === 't') setTool('type')
       else if (k === 'm') setMirror((v) => !v)
       else if (k === 'l') setLegends((v) => !v)
       else if (k === 'escape') setTarget('base')
@@ -270,6 +285,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     return () => document.removeEventListener('pointerdown', close)
   }, [])
 
+  const [linked, setLinked] = useState(false) // the share link has just been copied
+
   if (missing) return <main className="empty">This proposal no longer exists. <a href="#/">Back to the gallery</a></main>
   if (!p) return <main className="empty">Loading…</main>
 
@@ -330,6 +347,29 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     else return false
     return true
   }
+  // Typing paints: each key pressed gives its own cap the brush colour, mirrored when mirroring is on. Every key is a
+  // cap here, so the tool shortcuts and the number keys paint too; Esc hands back to the Paint tool.
+  typer.current = tool !== 'type' || view === 'all' || refineJob ? null : (e) => {
+    if (e.metaKey || e.ctrlKey) return false
+    if (e.key === 'Escape') {
+      setTool('paint')
+      return true
+    }
+    if (!paintableCode(e.code)) return false
+    if (e.repeat) return true
+    const id = capForCode(e.code, layout)
+    if (!id) {
+      setMiss(e.code.replace(/^(Key|Digit)/, ''))
+      clearTimeout(missTimer.current)
+      missTimer.current = window.setTimeout(() => setMiss(null), 1600)
+      return true
+    }
+    setMiss(null)
+    const twin = mirror ? layout.mirror[id] : undefined
+    apply('type', (d) => paintKeys(d, layout, target, new Map((twin ? [id, twin] : [id]).map((k) => [k, brush]))))
+    setPress((x) => ({ id, n: (x?.n ?? 0) + 1 }))
+    return true
+  }
 
   const addColor = () => {
     const cid = uid('c')
@@ -351,6 +391,12 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const export3d = async () => {
     const shot = await shoot.current?.()
     if (shot) download(`${slug(p.name)}-${layoutId}-3d.png`, shot)
+  }
+
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(`${location.origin}/#/s/${await encodeKit({ ...p, focus: layoutId })}`)
+    setLinked(true)
+    setTimeout(() => setLinked(false), 1600)
   }
 
   const duplicate = async () => {
@@ -446,13 +492,26 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const mid = view !== '3d' ? view : under !== '3d' ? under : null // what the stage draws in the flow, under the 3D layer
   const brushName = p.colors.find((c) => c.id === brush)?.name ?? 'a color'
   const targetName = target === 'base' ? 'the base kit' : `“${p.addons.find((a) => a.id === target)?.name ?? ''}”`
-  const origin = p.source.kind === 'daily' ? 'from the daily scout' : p.source.image ? 'from a picture' : p.source.kind === 'prompt' ? 'from a prompt' : ''
+  const origin = p.source.kind === 'daily' ? 'from the daily scout' : p.source.kind === 'link' ? 'from a link' : p.source.image ? 'from a picture' : p.source.kind === 'prompt' ? 'from a prompt' : ''
   // long names step down in size instead of running into the actions
   const fit = Math.min(1, 13 / Math.max(1, p.name.length))
   // the export menu, in two parts: the picture of the view on screen, then the rest
   const flatOne = { label: `Flat, ${layout.name}`, kind: 'PNG', run: exportPng }
   const flatAll = { label: `Flat, all ${LAYOUTS.length} layouts`, kind: 'PNG', run: exportSheet }
   const exportsHere = view === '3d' ? [{ label: '3D shot, as framed', kind: 'PNG', run: export3d }] : view === 'all' ? [flatAll] : [flatOne]
+  // how the palette stands against a maker's stock colours: what is stock, and what would be a custom mix
+  const maker = p.maker === 'none' ? null : MAKER_BY_ID[p.maker ?? 'gmk'] ? (p.maker ?? 'gmk') as MakerId : 'gmk'
+  const usedIds = new Set([p.base, ...Object.values(p.assign), ...p.addons.flatMap((a) => Object.values(a.overrides))])
+  const plastics = maker ? [...new Set(p.colors.filter((c) => usedIds.has(c.id)).flatMap((c) => (c.showLegend ? [c.hex, c.legend] : [c.hex])).map((h) => h.toLowerCase()))] : []
+  const customs = maker ? plastics.filter((h) => nearestStock(h, maker).kind !== 'stock').length : 0
+  const snapAll = () =>
+    maker &&
+    apply('snap-stock', (d) => {
+      for (const c of d.colors) {
+        c.hex = nearestStock(c.hex, maker).hex
+        c.legend = nearestStock(c.legend, maker).hex
+      }
+    })
   const exportsElse = [...[flatOne, flatAll].filter((x) => !exportsHere.includes(x)), { label: 'Kit data', kind: 'JSON', run: exportJson }]
   const exportAs = (fn: () => void) => () => {
     if (menuRef.current) menuRef.current.open = false
@@ -466,6 +525,14 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
           <div className="rail-scroll">
             <section>
               <h3>Colors <span className="dim"><Roll value={usedInBase.size} /> in the base kit</span></h3>
+              {maker && (
+                <p className="stock-sum" title={`Cap colours, and legend colours where legends are on, against ${MAKER_BY_ID[maker].name} stock. ${MAKER_BY_ID[maker].custom}`}>
+                  <span>
+                    {plastics.length} plastics: {customs ? <>{plastics.length - customs} {MAKER_BY_ID[maker].short} stock, <b>{customs} custom</b></> : <>all {MAKER_BY_ID[maker].short} stock</>}
+                  </span>
+                  {customs > 0 && <button className="pillbtn" title={`Move every cap and legend colour to its nearest ${MAKER_BY_ID[maker].name} stock colour (one undo)`} onClick={snapAll}>Stock version</button>}
+                </p>
+              )}
               <div className="bands" onPointerLeave={() => setLit(null)}>
                 {p.colors.map((c, i) => {
                   const on = brush === c.id
@@ -475,6 +542,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                         {i < 9 ? <kbd title={`Press ${i + 1} to paint with this color`}>{i + 1}</kbd> : <span className="kbd-gap" />}
                         <input className="band-name" value={c.name} spellCheck={false} onChange={(e) => setColor(c.id, 'cname', (x) => (x.name = e.target.value), false)} />
                         {p.base === c.id && <span className="flag">Base</span>}
+                        {maker && <StockTag hex={c.hex} maker={maker} />}
                         <button
                           className="legend-chip"
                           style={{ color: c.showLegend ? c.legend : undefined }}
@@ -502,6 +570,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                             {p.base !== c.id && <button className="pillbtn" title="Every unassigned key takes the base color" onClick={() => apply('base', (d) => (d.base = c.id))}>Make base</button>}
                             <button className="pillbtn icon-only" title="Remove this color" aria-label="Remove this color" disabled={p.colors.length < 2} onClick={() => removeColor(c.id)}><Icon name="trash" size={14} /></button>
                           </div>
+                          {maker && <StockRow label="Cap" hex={c.hex} maker={maker} onPick={(h) => setColor(c.id, 'hex', (x) => (x.hex = h))} />}
+                          {maker && c.showLegend && <StockRow label="Legend" hex={c.legend} maker={maker} onPick={(h) => setColor(c.id, 'legc', (x) => (x.legend = h))} />}
                         </div>
                       )}
                     </div>
@@ -609,6 +679,25 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
               <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#dae0e7'), false)}>Neutral</button>
             </div>
+            <div className="dabs">
+              <Pick
+                label="Legends"
+                title="How the legends are printed: GMK's Cherry style or SA's Gorton (open-source stand-ins for both fonts)"
+                value={p.legendStyle ?? 'plain'}
+                options={LEGEND_STYLES}
+                onPick={(id) => {
+                  apply('legend-style', (d) => (d.legendStyle = id))
+                  setLegends(true)
+                }}
+              />
+              <Pick
+                label="Plastic"
+                title="Whose stock colours the palette is measured against. Colours stay free: off-stock ones are marked custom"
+                value={p.maker ?? 'gmk'}
+                options={[...MAKERS.map((m) => ({ id: m.id as MakerId | 'none', name: m.name })), { id: 'none', name: 'Don’t compare' }]}
+                onPick={(id) => apply('maker', (d) => (d.maker = id), false)}
+              />
+            </div>
             {/* the two below only show in the 3D view, so choosing one goes there */}
             <div className="dabs">
               <Pick label="Surface" title="What the board stands on in the 3D view" value={p.surface ?? 'plain'} options={[{ id: 'plain', name: 'Plain' }, ...SURFACES]} onPick={(id) => scene((d) => (id === 'plain' ? delete d.surface : (d.surface = id)))} />
@@ -632,6 +721,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               </div>
               <div className="stage-acts">
                 <button className={`circle tip-down ${p.starred ? 'solid' : 'dashed'}`} data-tip={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={() => apply('star', (d) => (d.starred = !d.starred), false)}><Icon name="star" fill={p.starred} /></button>
+                <button className="circle dashed tip-down" data-tip={linked ? 'Link copied' : 'Copy a link to this kit'} aria-label="Copy a link to this kit" onClick={copyLink}><Icon name={linked ? 'check' : 'link'} /></button>
                 <button className="circle dashed tip-down" data-tip="Duplicate" aria-label="Duplicate" onClick={duplicate}><Icon name="copy" /></button>
                 <details className="menu" ref={menuRef}>
                   <summary className="circle dashed tip-down" data-tip="Export" aria-label="Export"><Icon name="download" /></summary>
@@ -664,6 +754,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               {mid === 'flat' && (
                 <div className={`board-wrap ${litHex || litKeys.length ? 'lit' : ''}`} style={{ '--ar': boardSize.width / boardSize.height, '--grow': boardSize.width / caseSize.width, '--units': layout.width } as React.CSSProperties}>
                   {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
+                  {press && tool === 'type' && <style>{`.board-wrap .key[data-key="${press.id}"] { animation: kt-press${press.n % 2} .24s cubic-bezier(.3,.7,.4,1); }`}</style>}
                   {!litHex && litKeys.length > 0 && <style>{`.board-wrap.lit .key${litKeys.map((k) => `:not([data-key="${k}"])`).join('')} { opacity: 0.22; }`}</style>}
                   <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining || tool === 'move' ? undefined : onStroke} picking={moving ? { keys: sel, onPick: pickKeys, onSlide } : undefined} onHover={setHover} />
                 </div>
@@ -724,11 +815,21 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
               </div>
               <p className="hint">
                 {view === '3d' ? (
-                  <>Drag to orbit · scroll to zoom · right-drag to pan{focus ? ' · drag the ring to move the focus' : ''}</>
+                  tool === 'type' ? (
+                    <>Type to paint <b>{brushName}</b> into {targetName}{miss ? <> · <b>{miss}</b> has no cap on {layout.name}</> : null} · Esc stops</>
+                  ) : (
+                    <>Drag to orbit · scroll to zoom · right-drag to pan{focus ? ' · drag the ring to move the focus' : ''}</>
+                  )
                 ) : view === 'all' ? (
                   <>One kit on all {LAYOUTS.length} layouts, drawn at the same scale. Click one to open it.</>
                 ) : tool === 'move' && sel.length ? (
                   <><b>{sel.length} {sel.length === 1 ? 'key' : 'keys'}</b> selected. Drag them or press the arrow keys to move them · Alt copies · Delete erases · Esc lets go</>
+                ) : tool === 'type' ? (
+                  miss ? (
+                    <><b>{miss}</b> has no cap on {layout.name}.</>
+                  ) : (
+                    <>Type on your keyboard: each key you press takes <b>{brushName}</b> in {targetName}{mirror && canMirror ? ', mirrored' : ''}. Clicking paints too. Esc stops.</>
+                  )
                 ) : tool === 'move' ? (
                   <>Drag a box over the keys to move: a row, a few rows, any block of them. Shift adds to the selection.</>
                 ) : hoverDef && hover ? (
@@ -842,5 +943,39 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
         </aside>
       </div>
     </main>
+  )
+}
+
+/** A colour's nearest stock plastic: its code when it is one, "≈ code" when it is close, "custom" when it is neither. */
+function StockTag({ hex, maker }: { hex: string; maker: MakerId }) {
+  const m = nearestStock(hex, maker)
+  const name = MAKER_BY_ID[maker].name
+  const tip =
+    m.kind === 'stock' ? `${name} stock ${m.code}` : m.kind === 'near' ? `Close to ${name} ${m.code} (ΔE ${m.de.toFixed(1)}): stock could do` : `A custom mix. Nearest ${name} stock is ${m.code}, ΔE ${m.de.toFixed(1)} away`
+  return (
+    <span className={`stock-tag ${m.kind}`} title={tip}>
+      {m.kind === 'stock' ? m.code : m.kind === 'near' ? `≈${m.code}` : 'custom'}
+    </span>
+  )
+}
+
+/** The stock colours nearest one of a colour's plastics, to swap it for one. The colour itself stays free to be anything. */
+function StockRow({ label, hex, maker, onPick }: { label: string; hex: string; maker: MakerId; onPick: (hex: string) => void }) {
+  const near = stockAround(hex, maker, 7)
+  return (
+    <div className="stock-row">
+      <span>{label}</span>
+      {near.map((s) => (
+        <button
+          key={s.code}
+          className={`stock-dot ${s.de < 0.5 ? 'on' : ''}`}
+          style={{ '--s': s.hex, '--t': inkOn(s.hex) } as React.CSSProperties}
+          title={`${MAKER_BY_ID[maker].name} ${s.code} · ${s.hex} · ΔE ${s.de.toFixed(1)}`}
+          onClick={() => onPick(s.hex)}
+        >
+          {s.code}
+        </button>
+      ))}
+    </div>
   )
 }

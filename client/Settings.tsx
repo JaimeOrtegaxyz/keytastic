@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Settings } from './api.ts'
 import { Field, Stepper, TimeCells } from './kit.tsx'
 import { Icon } from './ui.tsx'
+import { MAKERS } from '../shared/stock.ts'
 
 export function SettingsPage({ onJob }: { onJob: () => void }) {
   const [s, setS] = useState<Settings | null>(null)
@@ -126,6 +127,40 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
             <i />
           </label>
         </div>
+        <div className="srow">
+          <div>
+            <b>Colours</b>
+            <span>
+              {s.colors.mode === 'free'
+                ? 'Any colour the picture wants. The editor still shows which ones are stock.'
+                : s.colors.mode === 'prefer'
+                  ? 'Stock plastics where they serve the picture, a custom mix only where it carries the image.'
+                  : 'Stock plastics only: every colour is moved onto the nearest one.'}
+            </span>
+          </div>
+          <div className="seg">
+            {(['free', 'prefer', 'stock'] as const).map((m) => (
+              <button key={m} className={s.colors.mode === m ? 'on' : ''} onClick={() => save({ colors: { ...s.colors, mode: m } })}>
+                {m === 'free' ? 'Free' : m === 'prefer' ? 'Prefer stock' : 'Stock only'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {s.colors.mode !== 'free' && (
+          <div className="srow">
+            <div>
+              <b>Whose stock</b>
+              <span>Readings of physical samples, not maker data: a match is approximate</span>
+            </div>
+            <div className="seg">
+              {MAKERS.map((m) => (
+                <button key={m.id} className={s.colors.maker === m.id ? 'on' : ''} onClick={() => save({ colors: { ...s.colors, maker: m.id } })}>
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="srow">
           <div>
             <b>Model</b>

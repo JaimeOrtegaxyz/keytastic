@@ -103,7 +103,7 @@ app.get('/api/settings', (_req, res) => res.json(settingsView()))
 app.put('/api/settings', (req, res) => {
   try {
     const cur = getSettings()
-    const next = { ...cur, ...req.body, daily: { ...cur.daily, ...(req.body?.daily ?? {}) } }
+    const next = { ...cur, ...req.body, colors: { ...cur.colors, ...(req.body?.colors ?? {}) }, daily: { ...cur.daily, ...(req.body?.daily ?? {}) } }
     delete (next as any).launchd
     delete (next as any).dailyState
     saveSettings(next)

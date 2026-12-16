@@ -4,12 +4,14 @@ import { api, type Job } from './api.ts'
 import { Editor } from './Editor.tsx'
 import { Gallery } from './Gallery.tsx'
 import { SettingsPage } from './Settings.tsx'
+import { SharedKit } from './SharedKit.tsx'
 
-type Route = { name: 'gallery' } | { name: 'editor'; id: string } | { name: 'settings' }
+type Route = { name: 'gallery' } | { name: 'editor'; id: string } | { name: 'settings' } | { name: 'shared'; code: string }
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '')
   if (h.startsWith('p/')) return { name: 'editor', id: h.slice(2) }
+  if (h.startsWith('s/')) return { name: 'shared', code: h.slice(2) }
   if (h === 'settings') return { name: 'settings' }
   return { name: 'gallery' }
 }
@@ -91,6 +93,7 @@ export function App() {
       {route.name === 'gallery' && <Gallery proposals={proposals} loaded={loaded} jobs={jobs} reload={reload} onJob={kick} />}
       {route.name === 'editor' && <Editor key={route.id} id={route.id} number={numberOf(route.id)} jobs={jobs} onJob={kick} onChanged={reload} />}
       {route.name === 'settings' && <SettingsPage onJob={kick} />}
+      {route.name === 'shared' && <SharedKit key={route.code} code={route.code} onSaved={reload} />}
     </div>
   )
 }

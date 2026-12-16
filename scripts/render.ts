@@ -1,6 +1,7 @@
 // Render proposals to one PNG: tsx scripts/render.ts <out.png> <layoutIds,comma|all> [proposal.json ...]
 import fs from 'node:fs'
 import { Resvg } from '@resvg/resvg-js'
+import { LEGEND_FONTS } from '../shared/legends.ts'
 import { LAYOUTS } from '../shared/layouts.ts'
 import { blankProposal } from '../shared/model.ts'
 import { renderSheet } from '../shared/svg.ts'
@@ -18,5 +19,5 @@ const parts = sheets.map((s) => {
   return part
 })
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${x}" height="${h}">${parts.join('')}</svg>`
-fs.writeFileSync(out, new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng())
+fs.writeFileSync(out, new Resvg(svg, { font: { loadSystemFonts: true, fontFiles: LEGEND_FONTS.map((f) => `client/public/fonts/${f.file}`) } }).render().asPng())
 console.log('wrote', out)

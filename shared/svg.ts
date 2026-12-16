@@ -1,5 +1,6 @@
 import { KEYS } from './keys.ts'
 import { LAYOUT_BY_ID, type Layout, type PlacedKey } from './layouts.ts'
+import { legendLines, type LegendStyle } from './legends.ts'
 import { colorOf, type KitState } from './model.ts'
 
 export function hexToRgb(hex: string): [number, number, number] {
@@ -164,8 +165,15 @@ function homingBar(w: number, p: number, hex: string): string {
   )
 }
 
-function legendSvg(label: string, x: number, y: number, w: number, color: string): string {
+function legendSvg(label: string, x: number, y: number, w: number, color: string, keyId: string, style: LegendStyle): string {
   if (!label) return ''
+  if (style !== 'plain') {
+    // the top face starts SIDE in from the cap's sides and GAP below y, and is 67 deep
+    const x0 = x + SIDE, y0 = y + GAP
+    return legendLines(keyId, style, (w * U - 2 * SIDE) / U, 0.67)
+      .map((l) => `<text x="${n(x0 + l.x * U)}" y="${n(y0 + l.y * U)}" font-size="${n(l.size * U)}" font-weight="${l.weight}" font-family="${esc(l.family)}" text-anchor="${l.anchor}" fill="${color}" fill-opacity=".95">${esc(l.text)}</text>`)
+      .join('')
+  }
   const lines = label.split('\n')
   const tx = x + SIDE + 7
   const text = (s: string, ty: number, size: number, weight = 600) =>
@@ -249,7 +257,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     if (!defs.has(tg)) defs.set(tg, colorDefs(c.hex))
     const cl = `cl${key4(key.w, key.h)}`
     if (!iso && !defs.has(cl)) defs.set(cl, `<clipPath id="${cl}"><rect x="${GAP}" y="${GAP}" width="${n(key.w * U - 2 * GAP)}" height="${n(key.h * U - 2 * GAP)}" rx="${R_OUT}"/></clipPath>`)
-    const legend = o.legends !== false && c.showLegend ? legendSvg(def.label, iso ? 12 : 0, BACK[key.p] ?? 7, key.w, c.legend) : ''
+    const legend = o.legends !== false && c.showLegend ? legendSvg(def.label, iso ? 12 : 0, BACK[key.p] ?? 7, key.w, c.legend, key.id, p.legendStyle ?? 'plain') : ''
     const cell = !o.hit ? '' : iso ? `<path d="${isoOutline(0, 0)}" fill="none" pointer-events="all"/>` : `<rect width="${n(key.w * U)}" height="${n(key.h * U)}" fill="none" pointer-events="all"/>`
     const inner = `${cell}<use href="#${id}"/>${legend}${HOMING.has(key.id) ? homingBar(key.w, key.p, c.hex) : ''}`
     const rot = key.r ? ` transform="rotate(${key.r} ${n(key.rx * U)} ${n(key.ry * U)})"` : ''

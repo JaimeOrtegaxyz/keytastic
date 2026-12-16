@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import type { MakerId } from '../shared/stock.ts'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sanitize, type Proposal } from '../shared/model.ts'
@@ -56,12 +57,15 @@ export function trashProposal(id: string): boolean {
 export type Settings = {
   model: string // '' = Claude Code default
   critique: boolean
+  /** How new designs pick colours: freely, leaning on a maker's stock colours, or from them only. */
+  colors: { mode: 'free' | 'prefer' | 'stock'; maker: MakerId }
   daily: { enabled: boolean; hour: number; minute: number; count: number; fromImages: number }
 }
 
 const DEFAULTS: Settings = {
   model: '',
   critique: true,
+  colors: { mode: 'free', maker: 'gmk' },
   daily: { enabled: false, hour: 9, minute: 0, count: 3, fromImages: 1 },
 }
 const settingsFile = path.join(DATA, 'settings.json')
@@ -69,7 +73,7 @@ const settingsFile = path.join(DATA, 'settings.json')
 export function getSettings(): Settings {
   try {
     const s = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
-    return { ...DEFAULTS, ...s, daily: { ...DEFAULTS.daily, ...(s.daily ?? {}) } }
+    return { ...DEFAULTS, ...s, colors: { ...DEFAULTS.colors, ...(s.colors ?? {}) }, daily: { ...DEFAULTS.daily, ...(s.daily ?? {}) } }
   } catch {
     return structuredClone(DEFAULTS)
   }

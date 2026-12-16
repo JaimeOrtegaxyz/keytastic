@@ -1,5 +1,7 @@
 import { KEYS, inheritChain } from './keys.ts'
 import { LAYOUT_BY_ID, type Layout, type PlacedKey } from './layouts.ts'
+import type { LegendStyle } from './legends.ts'
+import type { MakerId } from './stock.ts'
 
 export type Color = {
   id: string
@@ -24,12 +26,13 @@ export type KitState = {
   assign: Record<string, string> // keyId -> colorId (explicit only)
   addons: Addon[]
   caseColor: string
+  legendStyle?: LegendStyle // how the legends are printed; unset = 'plain'
 }
 
 export type Snapshot = { id: string; name: string; at: string; state: KitState }
 
 export type Source = {
-  kind: 'prompt' | 'image' | 'manual' | 'daily'
+  kind: 'prompt' | 'image' | 'manual' | 'daily' | 'link'
   prompt?: string
   image?: string // /uploads/... path
   credit?: string // where a scraped image came from
@@ -49,13 +52,15 @@ export type Proposal = KitState & {
   backdrop?: string // stage / card colour; unset = picked from the palette
   surface?: 'wood' | 'steel' | 'concrete' // what the board stands on in the 3D view; unset = the plain backdrop colour
   lighting?: 'studio' | 'highkey' | 'octabox' | 'strips' // the 3D view's lighting; unset = studio
+  maker?: MakerId | 'none' // whose stock colours the palette is measured against; unset = GMK
   snapshots: Snapshot[]
 }
 
 export const uid = (p = '') => p + Math.random().toString(36).slice(2, 10)
 
 export function kitState(p: KitState): KitState {
-  return structuredClone({ colors: p.colors, base: p.base, assign: p.assign, addons: p.addons, caseColor: p.caseColor })
+  // the legend style is always written out, so putting back a kit from before it existed also puts back the plain legends
+  return structuredClone({ colors: p.colors, base: p.base, assign: p.assign, addons: p.addons, caseColor: p.caseColor, legendStyle: p.legendStyle ?? 'plain' })
 }
 
 /** Color id for a keycap: the key's own explicit color (add-ons win), else its counterpart's, else base. */

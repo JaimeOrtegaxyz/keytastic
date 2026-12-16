@@ -568,3 +568,41 @@ details[open] > summary[data-tip]::after { display: none; }
 @media (max-width: 880px) {
   .grid { grid-template-columns: 1fr; }
 }
+
+/* the Type tool: a typed cap dips as if pressed. Two names, so typing the same key again starts the dip over.
+   Only `translate` and a filter: a cap's transform attribute (Alice's turned halves) must keep its own origin */
+@keyframes kt-press0 { 35% { translate: 0 3px; filter: brightness(0.9); } }
+@keyframes kt-press1 { 35% { translate: 0 3px; filter: brightness(0.9); } }
+@media (prefers-reduced-motion: reduce) { .board-wrap .key[data-key] { animation: none !important; } }
+
+/* a kit opened from a link: its own stage, with the board as large as the window allows */
+.shared { height: calc(100dvh - var(--bar)); min-height: 560px; margin: 0 32px 28px; display: flex; flex-direction: column; gap: 10px; padding: 22px 28px 18px; border-radius: 30px; background: var(--bg); color: var(--on); container-type: inline-size; }
+.shared-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.shared-top small { font-size: 12px; font-weight: 700; opacity: 0.6; }
+.shared-top h1 { margin: 2px 0 6px; font-size: clamp(34px, 4vw, 60px); letter-spacing: -0.045em; line-height: 0.95; }
+.shared-top p { margin: 0; max-width: 62ch; font-size: 14px; opacity: 0.75; }
+.shared-acts { display: flex; gap: 8px; flex: none; }
+.shared-acts .pillbtn { font-size: 13px; padding: 9px 16px; text-decoration: none; }
+.pillbtn.solid { background: var(--on); color: var(--bg); }
+.shared-stage { flex: 1 1 0; min-height: 0; display: flex; padding: 10px 0; container-type: size; }
+.shared-stage > * { flex: none; margin: auto; }
+.shared .dial-wrap { color: var(--on); }
+
+/* legend fonts (MIT, dakotafelder): stand-ins for GMK's Cherry legends and SA's Gorton. Files and licences in public/fonts */
+@font-face { font-family: "Open Cherry"; font-weight: 400; font-display: swap; src: url(/fonts/OpenCherry-Regular.otf) format("opentype"); }
+@font-face { font-family: "Open Gorton"; font-weight: 400; font-display: swap; src: url(/fonts/OpenGorton-Regular.otf) format("opentype"); }
+@font-face { font-family: "Open Gorton"; font-weight: 700; font-display: swap; src: url(/fonts/OpenGorton-Bold.otf) format("opentype"); }
+
+/* stock plastics: how each colour stands against a maker's stock colours */
+.stock-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px 0 10px; font-size: 12px; font-weight: 700; color: var(--grey); }
+.stock-sum b { color: var(--ink); }
+.stock-tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; padding: 3px 7px; border-radius: 99px; opacity: 0.8; white-space: nowrap; }
+.stock-tag.stock { background: color-mix(in srgb, currentColor 14%, transparent); }
+.stock-tag.near { box-shadow: inset 0 0 0 1.2px color-mix(in srgb, currentColor 45%, transparent); }
+.stock-tag.custom { font-style: italic; opacity: 0.65; }
+.stock-row { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 11.5px; font-weight: 700; }
+.stock-row > span { width: 46px; flex: none; opacity: 0.75; }
+.stock-dot { flex: 1 1 0; min-width: 0; height: 24px; border: 0; border-radius: 8px; padding: 0 2px; background: var(--s); color: transparent; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--i) 22%, transparent); transition: color 0.12s, transform 0.12s; }
+.stock-dot:hover { color: var(--t); transform: translateY(-1px); }
+.stock-dot.on { box-shadow: inset 0 0 0 2px var(--i); color: var(--t); }
+.settings .seg button.on { background: var(--ink); color: #fff; }

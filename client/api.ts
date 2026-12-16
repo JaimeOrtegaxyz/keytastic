@@ -1,4 +1,5 @@
 import type { Proposal } from '../shared/model.ts'
+import type { MakerId } from '../shared/stock.ts'
 
 export type Job = {
   id: string
@@ -16,6 +17,7 @@ export type Job = {
 export type Settings = {
   model: string
   critique: boolean
+  colors: { mode: 'free' | 'prefer' | 'stock'; maker: MakerId }
   daily: { enabled: boolean; hour: number; minute: number; count: number; fromImages: number }
   launchd: { installed: boolean; loaded: boolean; plist: string }
   dailyState: { lastRun?: string; lastCount?: number; lastError?: string }

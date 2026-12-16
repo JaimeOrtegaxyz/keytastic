@@ -1,5 +1,7 @@
 import { KEYS, KEY_IDS } from '../shared/keys.ts'
 import { LAYOUT_BY_ID } from '../shared/layouts.ts'
+import { MAKER_BY_ID } from '../shared/stock.ts'
+import { getSettings } from './store.ts'
 
 const CH = 8 // characters per 1u in the ASCII map
 
@@ -43,6 +45,25 @@ export const SCHEMA = `{
   "case": "#E8E4DA"
 }`
 
+/** What the brief says about makers' stock colours, by the generation setting. Nothing when colours are free. */
+function stockBrief(): string {
+  const { mode, maker: id } = getSettings().colors
+  const maker = MAKER_BY_ID[id] ?? MAKER_BY_ID.gmk
+  if (mode === 'free') return ''
+  const list = maker.colors.map((c) => `${c.code} ${c.hex}`).join(', ')
+  if (mode === 'stock')
+    return `STOCK COLOURS ONLY
+Every cap colour, legend colour and the case-flattering palette must be one of ${maker.name}'s stock plastics, with its exact hex. Name each palette colour after what it depicts, and put the stock code in brackets (e.g. "Fur (CV)").
+${list}
+
+`
+  return `STOCK COLOURS
+${maker.name} keeps these plastics in stock (code and approximate hex): ${list}
+Build the palette from them wherever one serves the picture, using its exact hex and putting its code in the colour's name in brackets (e.g. "Fur (CV)"): a set made only of stock colours can be run in smaller numbers. A custom colour is still allowed where no stock one does the job (an exact skin tone, a fruit's flesh, a mascot's signature colour) and the picture is clearly better for it. ${maker.custom} So use one or two at most, and only where they carry the image. Legends are plastic too: pick their colours the same way.
+
+`
+}
+
 export function craftBrief(focus: string): string {
   const focusLayout = LAYOUT_BY_ID[focus] ?? LAYOUT_BY_ID.tkl
   const small = ['40', 'planck', 'preonic'].includes(focusLayout.id)
@@ -83,7 +104,7 @@ Only list a variant cap in a group if it should differ from its counterpart.
 LEGENDS
 Each palette colour has a legend colour ("legend": "#hex") or blank caps ("legend": null). Pick legends with low-to-medium contrast when legends would fight the picture, or null for a colour group that should be a pure pixel.
 
-ADD-ON KITS
+${stockBrief()}ADD-ON KITS
 0-3 optional kits that swap a few keys to change the picture's expression or add detail (tears, blush, a tongue, a second eye colour, seeds, a seasonal variant). An add-on may use a palette colour that the base kit does not use. Each should be a small number of keys.
 
 OUTPUT FORMAT

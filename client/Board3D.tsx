@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
@@ -8,6 +8,8 @@ import polygonClipping from 'polygon-clipping'
 import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
 import { colorOf, type KitState } from '../shared/model.ts'
 import { HOMING, shade } from '../shared/svg.ts'
+import { legendLines, type LegendStyle } from '../shared/legends.ts'
+import { legendFontsReady } from './fonts.ts'
 import { SURFACE, surfaceUrl, type SurfaceId } from './surfaces.ts'
 
 // Scene units: 1 = 1u (19.05 mm). Cherry-like sculpt: top rows lean toward the typist, bottom rows away.
@@ -290,8 +292,8 @@ function environment(renderer: THREE.WebGLRenderer, rig: Rig): THREE.Texture {
 
 const texCache = new Map<string, THREE.Texture>()
 
-function legendTexture(label: string, color: string, tw: number, td: number): THREE.Texture {
-  const key = `${label}|${color}|${tw.toFixed(2)}|${td.toFixed(2)}`
+function legendTexture(label: string, color: string, tw: number, td: number, keyId: string, style: LegendStyle): THREE.Texture {
+  const key = style === 'plain' ? `${label}|${color}|${tw.toFixed(2)}|${td.toFixed(2)}` : `${style}|${keyId}|${color}|${tw.toFixed(2)}|${td.toFixed(2)}`
   const hit = texCache.get(key)
   if (hit) return hit
   const PX = 220
@@ -304,7 +306,15 @@ function legendTexture(label: string, color: string, tw: number, td: number): TH
   const font = (size: number, weight: number) => (ctx.font = `${weight} ${Math.round(size * PX)}px "Helvetica Neue", Helvetica, Arial, sans-serif`)
   const x = 0.07 * PX
   const lines = label.split('\n')
-  if (lines.length === 2) {
+  if (style !== 'plain') {
+    // the face here is the cap's whole top, which runs a little deeper than the flat drawing's: the legend keeps its
+    // proportions to it
+    for (const l of legendLines(keyId, style, tw, td)) {
+      ctx.font = `${l.weight} ${Math.round(l.size * PX)}px ${l.family}`
+      ctx.textAlign = l.anchor === 'middle' ? 'center' : l.anchor === 'end' ? 'right' : 'left'
+      ctx.fillText(l.text, l.x * PX, l.y * PX)
+    }
+  } else if (lines.length === 2) {
     font(0.2, 600)
     ctx.fillText(lines[0], x, 0.27 * PX)
     ctx.fillText(lines[1], x, 0.56 * PX)
@@ -327,19 +337,20 @@ function legendTexture(label: string, color: string, tw: number, td: number): TH
   return t
 }
 
-function legendMesh(label: string, color: string, top: Top): THREE.Mesh {
+function legendMesh(label: string, color: string, top: Top, keyId: string, style: LegendStyle): THREE.Mesh {
   const g = new THREE.PlaneGeometry(top.tw, top.td, 8, 2)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
   for (let i = 0; i < pos.count; i++) pos.setY(i, top.y(pos.getX(i), pos.getZ(i)) + 0.004)
   g.translate(0, 0, -TOP_BACK)
   g.computeVertexNormals()
-  const m = new THREE.MeshStandardMaterial({ map: legendTexture(label, color, top.tw, top.td), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+  const m = new THREE.MeshStandardMaterial({ map: legendTexture(label, color, top.tw, top.td, keyId, style), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   return new THREE.Mesh(g, m)
 }
 
 function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Group {
   const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
+  const style = kit.legendStyle ?? 'plain'
   const group = new THREE.Group()
   const mats = new Map<string, THREE.MeshStandardMaterial>()
   const mat = (hex: string) => {
@@ -368,10 +379,10 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
     if (legends && c.showLegend && def.label) {
       if (def.shape === 'iso') {
         const flat: Top = { tw: 1.1, td: 0.7, y: () => HEIGHT[2], normal: () => [0, 1, 0] }
-        const lm = legendMesh(def.label, c.legend, flat)
+        const lm = legendMesh(def.label, c.legend, flat, key.id, style)
         lm.position.set(0.05, 0, -0.5)
         holder.add(lm)
-      } else holder.add(legendMesh(def.label, c.legend, topOf(key.w, key.h, key.p, space)))
+      } else holder.add(legendMesh(def.label, c.legend, topOf(key.w, key.h, key.p, space), key.id, style))
     }
     if (HOMING.has(key.id)) {
       // homing bar: a rounded ridge half sunk into the top face, toward the front
@@ -757,7 +768,16 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
   ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
   // rebuild only when the kit itself changes, not on name edits or autosaves
-  const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor])
+  const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor, kit.legendStyle])
+  // a legend font that is still loading would leave the canvas legends in the fallback: the board is built again once it is in
+  const [fonts, setFonts] = useState(0)
+  useEffect(() => {
+    let live = true
+    if (legends && kit.legendStyle && kit.legendStyle !== 'plain') legendFontsReady().then((fresh) => live && fresh && setFonts((n) => n + 1))
+    return () => {
+      live = false
+    }
+  }, [legends, kit.legendStyle])
   const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean; rig: Rig; envs: Map<LightingId, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
@@ -995,7 +1015,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
     c.stale = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, layoutId, legends])
+  }, [sig, layoutId, legends, fonts])
 
   // the lighting: its environment map (baked or fetched on first use, then kept), and the key light that goes with it
   useEffect(() => {

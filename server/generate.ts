@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { nearestStock } from '../shared/stock.ts'
 import path from 'node:path'
 import { Resvg } from '@resvg/resvg-js'
 import { KEYS } from '../shared/keys.ts'
@@ -25,6 +26,22 @@ type RawDesign = {
 const isHex = (s: unknown): s is string => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s)
 
 /** Model output -> kit state. Unknown keys and colours are dropped and reported. */
+/** With generation set to stock colours only, every colour is moved onto the maker's nearest stock plastic. */
+function toStock(kit: KitState): KitState {
+  const { mode, maker } = getSettings().colors
+  if (mode !== 'stock') return kit
+  for (const c of kit.colors) {
+    c.hex = nearestStock(c.hex, maker).hex
+    c.legend = nearestStock(c.legend, maker).hex
+  }
+  return kit
+}
+/** A design made against a maker's stock is measured against that maker in the editor. */
+const stockMaker = (): Partial<Proposal> => {
+  const { mode, maker } = getSettings().colors
+  return mode === 'free' ? {} : { maker }
+}
+
 export function rawToKit(raw: RawDesign, log: Log = () => {}): KitState {
   const colors: Color[] = []
   for (const c of raw.palette ?? []) {
@@ -143,7 +160,8 @@ export async function generate(input: GenerateInput, log: Log): Promise<Proposal
       }
       const now = new Date().toISOString()
       const p: Proposal = {
-        ...kit,
+        ...toStock(kit),
+        ...stockMaker(),
         id: uid('p_'),
         name: raw.name || input.subject.slice(0, 40) || 'Untitled',
         concept: raw.concept || '',
@@ -181,7 +199,7 @@ export async function refine(p: Proposal, instruction: string, log: Log, view?: 
   )
   fs.rmSync(image, { force: true })
   if (!r.design) throw new Error('the model returned no design')
-  const kit = rawToKit(r.design, log)
+  const kit = toStock(rawToKit(r.design, log))
   // keep add-on enabled flags by name
   for (const a of kit.addons) a.enabled = p.addons.find((x) => x.name === a.name)?.enabled ?? false
   p.snapshots.unshift({ id: uid('s_'), name: `Before: ${instruction.slice(0, 50)}`, at: new Date().toISOString(), state: kitState(p) })
