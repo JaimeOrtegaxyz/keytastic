@@ -105,42 +105,24 @@ details[open] > summary[data-tip]::after { display: none; }
 .roll-col.still { transition: none; }
 .roll-col > span { display: block; padding: 0.14em 0; }
 
-/* layout dial: one tall tick per layout on a tape of short ones, a gap between families. Ticks up to the
-   layout on show are dark, like the filled part of a slider, and every tick rises toward the pointer (--p).
-   Everything sits on a whole-pixel grid (--tick) so the lines stay crisp. The tape stays short and next to the
-   readout whatever the width: every layout is a small move of the hand away. */
-.dial-wrap { container-type: inline-size; }
-.dial { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; gap: 20px; height: 54px; }
-.dial-now { display: flex; align-items: flex-end; gap: 8px; width: 200px; height: 54px; }
-.dial-num { margin-left: -0.04em; font-size: 72px; font-weight: 700; line-height: 0.76; letter-spacing: -0.065em; transition: color 0.12s; }
-.dial-label { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-width: 0; }
-.dial-of { font-size: 14px; font-weight: 700; line-height: 1; color: var(--grey); }
-.dial-name { margin-bottom: -1px; font-size: 16px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; transition: color 0.12s; }
-.dial-name small { display: none; margin-left: 6px; font-size: 12px; letter-spacing: -0.01em; color: var(--grey); }
-.dial-now.peek .dial-num, .dial-now.peek .dial-name { color: var(--grey); }
-.dial-track { --tick: 4px; display: flex; height: 54px; user-select: none; -webkit-user-select: none; touch-action: none; }
-.stop { position: relative; flex: none; width: calc(var(--tick) * 4); height: 100%; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
-.stop.first:not(:first-child) { margin-left: calc(var(--tick) * 2); }
-.ticks { position: absolute; left: 0; right: 0; bottom: 22px; height: 32px; display: flex; align-items: flex-end; pointer-events: none; }
-.tick { flex: none; width: 1px; margin-right: calc(var(--tick) - 1px); height: calc(6px + var(--p, 0) * 8px); background: currentColor; opacity: 0.24; transition: height 0.42s var(--lift), opacity 0.2s; }
-.tick.major { height: calc(13px + var(--p, 0) * 10px); opacity: 0.42; }
-.stop.past .tick { opacity: 0.55; }
-.stop.past .tick.major, .stop:hover .tick.major { opacity: 1; }
-.stop.on .tick.major { width: 3px; margin-left: -1px; margin-right: calc(var(--tick) - 2px); height: 30px; }
-.stop.on .tick.major ~ .tick { opacity: 0.24; }
-.family { position: absolute; left: 0; bottom: 0; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; color: var(--grey); pointer-events: none; transition: color 0.12s; }
-.stop.in .family { color: var(--ink); }
-.dial-nav { display: flex; gap: 8px; justify-self: end; }
-@container (max-width: 639px) { .dial-track { visibility: hidden; } }
-@container (min-width: 740px) {
-  .dial { gap: 28px; }
-  .dial-track { --tick: 5px; }
-  .family { font-size: 11px; }
+/* layout picker: the families by shape and name, all drawn at one scale, and the versions of the open one beside them */
+.layouts-wrap { container-type: inline-size; }
+.layouts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; min-height: 54px; }
+.families { display: flex; align-items: stretch; margin-left: -12px; }
+.family { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; height: 54px; padding: 0 12px 7px; border: 0; border-radius: 14px; background: none; color: var(--grey); font-size: 13px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; text-align: left; white-space: nowrap; transition: color 0.15s; }
+.family:hover { color: var(--mid); }
+.family.on { color: inherit; }
+.family .outline { display: block; overflow: visible; }
+.members { flex: none; }
+.layouts .seg button.on { background: var(--on, var(--ink)); color: var(--bg, #fff); }
+@media (prefers-reduced-motion: no-preference) { .members { animation: fade-in 0.25s ease-out backwards; } }
+@container (max-width: 820px) {
+  .layouts { gap: 8px 16px; }
+  .families { margin-left: -8px; }
+  .family { padding: 0 8px 7px; }
+  .layouts .members button { padding: 0 9px; }
 }
-@container (min-width: 880px) {
-  .dial-now { width: 260px; }
-  .dial-name small { display: inline; }
-}
+@container (max-width: 689px) { .layouts { min-height: 100px; align-content: flex-start; } }
 
 /* bar slider: thin bars and no thumb. The bright ones are the value and they rise under the hand */
 .bars { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 2px; outline: 0; cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -202,7 +184,7 @@ details[open] > summary[data-tip]::after { display: none; }
 @keyframes key-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .wave .key, .stage.busy .board .key, .fresh .key { animation: none; }
-  .roll-col, .tick, .bar, .card { transition: none; }
+  .roll-col, .bar, .card { transition: none; }
 }
 
 /* ---------- top bar ---------- */
@@ -239,8 +221,8 @@ details[open] > summary[data-tip]::after { display: none; }
 .tabs button { background: none; border: 0; padding: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.05em; color: var(--grey); transition: color 0.15s; }
 .tabs button.on, .tabs button:hover { color: var(--ink); }
 .tabs sup { font-size: 12px; letter-spacing: 0; margin-left: 3px; }
-/* the dial stays at the top of the window while the cards scroll under it */
-.dial-wrap.pinned { position: sticky; top: 0; z-index: 20; margin: 0 -32px; padding: 22px 32px 16px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+/* the picker stays at the top of the window while the cards scroll under it */
+.layouts-wrap.pinned { position: sticky; top: 0; z-index: 20; margin: 0 -32px; padding: 14px 32px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
 .day { display: flex; align-items: baseline; gap: 6px; font-size: 20px; margin: 30px 0 14px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
 
@@ -382,7 +364,7 @@ details[open] > summary[data-tip]::after { display: none; }
 /* stage: the proposal as a poster, its name on it, the board in the middle, the tools along its foot.
    --bg and --on are set inline */
 .stage-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
-.stage-col .dial-wrap { flex: none; margin-top: 20px; }
+.stage-col .layouts-wrap { flex: none; margin-top: 20px; }
 /* the way back and the save state head the middle column the way a heading heads each rail,
    so the palette, the poster and the picture all start on one line */
 .stage-label { flex: none; }
@@ -584,7 +566,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .pillbtn.solid { background: var(--on); color: var(--bg); }
 .shared-stage { flex: 1 1 0; min-height: 0; display: flex; padding: 10px 0; container-type: size; }
 .shared-stage > * { flex: none; margin: auto; }
-.shared .dial-wrap { color: var(--on); }
+.shared .layouts-wrap { color: var(--on); }
+.shared .family:not(.on) { color: inherit; opacity: 0.5; }
+.shared .family:not(.on):hover { opacity: 0.8; }
 
 /* legend fonts (MIT, dakotafelder): stand-ins for GMK's Cherry legends and SA's Gorton. Files and licences in public/fonts */
 @font-face { font-family: "Open Cherry"; font-weight: 400; font-display: swap; src: url(/fonts/OpenCherry-Regular.otf) format("opentype"); }

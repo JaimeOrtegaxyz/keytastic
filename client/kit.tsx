@@ -1,10 +1,10 @@
 // The app's own controls. A few ideas run through all of them:
 //   - numbers roll to their new value instead of swapping (Roll)
-//   - things swell toward the pointer and settle behind it (useProximity: tool dock, layout dial, bar sliders)
+//   - things swell toward the pointer and settle behind it (useProximity: tool dock, bar sliders)
 //   - a control opens as one object instead of spawning a popup (Seek, Confirm)
 //   - a list changes as one move, never a cut: what stays glides, what leaves sinks, what arrives comes up in order (Flip)
 import { Component, createRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
+import { LAYOUTS, LAYOUT_BY_ID, LAYOUT_GROUPS, type Layout } from '../shared/layouts.ts'
 import { Icon, pad2 } from './ui.tsx'
 
 // ---------- rolling numbers ----------
@@ -109,74 +109,52 @@ export function useProximity<T extends HTMLElement>(selector: string, reach = 80
   return ref
 }
 
-// ---------- layout dial ----------
+// ---------- layout picker ----------
 
-/** Short names for the families under the dial. */
-const FAMILY: Record<string, string> = { Large: 'Full', Compact: '75/65' }
+const lastIn = new Map<string, string>() // the layout each family was left on, so coming back to one picks up there
 
-/**
- * The layout slider: a tape with one tall tick per layout and a gap between families. The readout follows the
- * pointer, a drag scrubs through the layouts, and the ticks rise toward the hand.
- */
-export function LayoutDial({ layoutId, onChange, className = '' }: { layoutId: string; onChange: (id: string) => void; className?: string }) {
-  const [peek, setPeek] = useState<string | null>(null)
-  const track = useProximity<HTMLDivElement>('.tick', 46)
-  const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
-  const index = LAYOUTS.indexOf(layout)
-  const shown = (peek && LAYOUT_BY_ID[peek]) || layout
-  const step = (by: number) => onChange(LAYOUTS[(index + by + LAYOUTS.length) % LAYOUTS.length].id)
+/** A layout's outline, small: every family is drawn at the same scale, so the sizes compare. */
+function Outline({ layout, unit = 2 }: { layout: Layout; unit?: number }) {
   return (
-    <div className={`dial-wrap ${className}`}>
-    <div className="dial">
-      <div className={`dial-now ${shown.id !== layout.id ? 'peek' : ''}`}>
-        <Roll className="dial-num" value={LAYOUTS.indexOf(shown) + 1} pad={2} />
-        <div className="dial-label">
-          <span className="dial-of">/{LAYOUTS.length}</span>
-          <span className="dial-name">
-            {shown.name}
-            <small>
-              <Roll value={shown.keys.length} /> keys
-            </small>
-          </span>
+    <svg className="outline" width={layout.width * unit} height={layout.height * unit} viewBox={`0 0 ${layout.width} ${layout.height}`} fill="currentColor" aria-hidden>
+      {layout.keys.map((k) => (
+        // a hair over its size, so neighbours join into one shape
+        <rect key={k.id} x={k.x} y={k.y} width={k.w + 0.04} height={k.h + 0.04} transform={k.r ? `rotate(${k.r} ${k.rx} ${k.ry})` : undefined} />
+      ))}
+    </svg>
+  )
+}
+
+/** Which keyboard to look at: the families by shape and name, and beside them the versions of the one that is open. */
+export function LayoutPicker({ layoutId, onChange, className = '' }: { layoutId: string; onChange: (id: string) => void; className?: string }) {
+  const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
+  useEffect(() => void lastIn.set(layout.group, layout.id), [layout])
+  const members = LAYOUTS.filter((l) => l.group === layout.group)
+  return (
+    <div className={`layouts-wrap ${className}`}>
+      <div className="layouts" role="group" aria-label="Layout">
+        <div className="families">
+          {LAYOUT_GROUPS.map((g) => {
+            const on = g === layout.group
+            const go = on ? layout : LAYOUT_BY_ID[lastIn.get(g) ?? ''] ?? LAYOUTS.find((l) => l.group === g)!
+            return (
+              <button key={g} type="button" className={`family ${on ? 'on' : ''}`} aria-pressed={on} title={`${go.name}, ${go.keys.length} keys`} onClick={() => onChange(go.id)}>
+                <Outline layout={go} />
+                {g}
+              </button>
+            )
+          })}
         </div>
+        {members.length > 1 && (
+          <div className="seg members" key={layout.group}>
+            {members.map((l) => (
+              <button key={l.id} type="button" className={l.id === layout.id ? 'on' : ''} aria-pressed={l.id === layout.id} title={`${l.name}, ${l.keys.length} keys`} onClick={() => onChange(l.id)}>
+                {l.short}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="dial-track" ref={track} role="group" aria-label="Layout" onPointerLeave={() => setPeek(null)}>
-        {LAYOUTS.map((l, i) => {
-          const first = i === 0 || LAYOUTS[i - 1].group !== l.group
-          return (
-            <button
-              key={l.id}
-              type="button"
-              className={`stop ${l.id === layout.id ? 'on' : ''} ${i <= index ? 'past' : ''} ${first ? 'first' : ''} ${l.group === shown.group ? 'in' : ''}`}
-              aria-label={l.name}
-              aria-pressed={l.id === layout.id}
-              onPointerDown={(e) => {
-                // a touch captures its target; let go so a drag can cross to the next tick
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-                onChange(l.id)
-              }}
-              onPointerEnter={(e) => {
-                setPeek(l.id)
-                if (e.buttons === 1) onChange(l.id) // dragging along the dial scrubs through the layouts
-              }}
-              onClick={() => onChange(l.id)}
-            >
-              <span className="ticks">
-                <i className="tick" />
-                <i className="tick" />
-                <i className="tick major" />
-                <i className="tick" />
-              </span>
-              {first && <span className="family">{FAMILY[l.group] ?? l.group}</span>}
-            </button>
-          )
-        })}
-      </div>
-      <div className="dial-nav">
-        <button type="button" className="circle dashed" data-tip="Previous layout · ←" aria-label="Previous layout" onClick={() => step(-1)}><Icon name="left" /></button>
-        <button type="button" className="circle solid" data-tip="Next layout · →" aria-label="Next layout" onClick={() => step(1)}><Icon name="right" /></button>
-      </div>
-    </div>
     </div>
   )
 }

@@ -11,7 +11,7 @@ import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
 import { Board3D, LIGHTINGS, type Shoot } from './Board3D.tsx'
 import { SURFACES } from './surfaces.ts'
-import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
+import { BarSlider, Confirm, Field, LayoutPicker, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Lab, paintPart, partHex, toStock, type LabPart, type Trial } from './Lab.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
@@ -839,7 +839,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
             </div>
           </div>
 
-          <LayoutDial layoutId={layout.id} onChange={setLayoutId} />
+          <LayoutPicker layoutId={layout.id} onChange={setLayoutId} />
         </div>
 
         <aside className="rail right">

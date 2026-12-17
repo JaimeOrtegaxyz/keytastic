@@ -5,7 +5,7 @@ import { decodeKit, type Shared } from '../shared/share.ts'
 import { svgSize } from '../shared/svg.ts'
 import { api } from './api.ts'
 import { Board } from './Board.tsx'
-import { LayoutDial } from './kit.tsx'
+import { LayoutPicker } from './kit.tsx'
 import { inkOn, posterColor } from './ui.tsx'
 
 /** A kit someone sent as a link: shown as it is, and kept only if asked. */
@@ -57,7 +57,7 @@ export function SharedKit({ code, onSaved }: { code: string; onSaved: () => void
           <Board kit={kit} layoutId={layoutId} legends />
         </div>
       </div>
-      <LayoutDial layoutId={layoutId} onChange={setLayoutId} />
+      <LayoutPicker layoutId={layoutId} onChange={setLayoutId} />
     </main>
   )
 }

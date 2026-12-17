@@ -3,7 +3,7 @@ import { LAYOUTS } from '../shared/layouts.ts'
 import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
-import { Confirm, Flip, LayoutDial, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
+import { Confirm, Flip, LayoutPicker, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
 import { Icon, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
 
 const IDEAS = ['a sleepy frog', 'a slice of pizza', 'a lighthouse at dusk', 'a cassette tape', 'a panda eating bamboo', 'a cut avocado', 'a ladybird', 'a sunset over water', 'a cup of ramen', 'a ghost', 'an owl at night', 'a kiwi cross-section']
@@ -322,8 +322,8 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
         <button className="textbtn" onClick={blank}><Icon name="plus" size={15} /> Blank</button>
       </div>
 
-      {/* one dial for every card: scrub it and the whole gallery changes layout */}
-      <LayoutDial layoutId={layoutId} onChange={setLayoutId} className="pinned" />
+      {/* one picker for every card: the whole gallery changes layout at once */}
+      <LayoutPicker layoutId={layoutId} onChange={setLayoutId} className="pinned" />
 
       <Flip sig={sig}>
       <Pending jobs={jobs} layoutId={layoutId} />
