@@ -1,4 +1,5 @@
 import { KEYS } from './keys.ts'
+import { HALVES, type Pt } from './splits.ts'
 
 // A layout is rows of keycap ids and gaps. Sizes come from the keycap, never the layout.
 type Item = string | number // key id, or a horizontal gap in units
@@ -26,7 +27,13 @@ export type Layout = {
   width: number
   height: number
   mirror: Record<string, string> // left/right counterpart of each key in the main block
+  // A board whose case is not one rectangle around its keys: the outline of each of its bodies, with positive area. The
+  // layout's size is then theirs, less the margin a plain case leaves around the keys (CASE_MARGIN)
+  cases?: Pt[][]
+  knobs?: { x: number; y: number; r: number }[]
 }
+/** How far a plain case reaches past its keys, in key units. */
+export const CASE_MARGIN = 0.42
 
 const NUM = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'minus', 'equal']
 const Q = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p']
@@ -184,7 +191,9 @@ function alice(arisu = false): Block[] {
 }
 
 // `main` is the width of the symmetric main block (default 15u); 0 turns mirroring off
-type Spec = { id: string; name: string; short: string; group: string; blocks: Block[]; main?: number }
+type Spec = { id: string; name: string; short: string; group: string; blocks: Block[]; main?: number } | { id: string; name: string; short: string; group: string; split: Split }
+/** The caps of a split board, half by half: by column from the outside in, each from the top down, then the thumb's. */
+type Split = { half: keyof typeof HALVES; left: [string[], string[]]; right: [string[], string[]] }
 
 const rows = (...r: Row[]): Block[] => [{ rows: r }]
 
@@ -267,6 +276,50 @@ const SPECS: Spec[] = [
   { id: '60-iso', name: '60% ISO', short: 'ISO', group: '60%', blocks: rows(...main({ first: 'esc', iso: true })) },
   { id: 'alice', name: 'Alice', short: 'Alice', group: 'Alice', blocks: alice(), main: 0 },
   { id: 'arisu', name: 'Arisu', short: 'Arisu', group: 'Alice', blocks: alice(true), main: 0 },
+  {
+    id: 'sofle',
+    name: 'Sofle',
+    short: 'Sofle',
+    group: 'Split',
+    split: {
+      half: 'sofle',
+      left: [['grave esc tab_1u lshift_1u', '1 q a z', '2 w s x', '3 e d c', '4 r f v', '5 t g b'], ['lmeta_1u', 'lalt_1u', 'lctrl_1u', 'lower_1u', 'enter_15v']],
+      right: [['minus bksp_1u quote rshift_1u', '0 p semicolon slash', '9 o l period', '8 i k comma', '7 u j m', '6 y h n'], ['rmeta_1u', 'ralt_1u', 'rctrl_1u', 'raise_1u', 'space_15']],
+    },
+  },
+  {
+    id: 'lily58',
+    name: 'Lily58',
+    short: 'Lily58',
+    group: 'Split',
+    split: {
+      half: 'lily58',
+      left: [['esc tab_1u lctrl_1u lshift_1u', '1 q a z', '2 w s x', '3 e d c', '4 r f v', '5 t g b', 'lbracket'], ['lalt_1u', 'lmeta_1u', 'lower_1u', 'space_15']],
+      right: [['grave minus quote rshift_1u', '0 p semicolon slash', '9 o l period', '8 i k comma', '7 u j m', '6 y h n', 'rbracket'], ['rmeta_1u', 'bksp_1u', 'raise_1u', 'enter_15v']],
+    },
+  },
+  {
+    id: 'corne',
+    name: 'Corne',
+    short: 'Corne',
+    group: 'Split',
+    split: {
+      half: 'corne',
+      left: [['tab_1u caps_1u lshift_1u', 'q a z', 'w s x', 'e d c', 'r f v', 't g b'], ['lmeta_1u', 'lower_1u', 'space_15']],
+      right: [['bksp_1u quote rshift_1u', 'p semicolon slash', 'o l period', 'i k comma', 'u j m', 'y h n'], ['ralt_1u', 'raise_1u', 'enter_15v']],
+    },
+  },
+  {
+    id: 'sweep',
+    name: 'Ferris Sweep',
+    short: 'Sweep',
+    group: 'Split',
+    split: {
+      half: 'sweep',
+      left: [['q a z', 'w s x', 'e d c', 'r f v', 't g b'], ['lower_1u', 'space_1u']],
+      right: [['p semicolon slash', 'o l period', 'i k comma', 'u j m', 'y h n'], ['raise_1u', 'enter_1u']],
+    },
+  },
   {
     id: '40',
     name: 'Minivan',
@@ -357,7 +410,46 @@ function mirrorMap(keys: PlacedKey[], main: number): Record<string, string> {
   return map
 }
 
+const APART = 1 // how far the halves of a split stand from each other
+
+function compileSplit(spec: Extract<Spec, { split: Split }>): Layout {
+  const half = HALVES[spec.split.half]
+  const wide = 2 * Math.max(...half.outline.map(([x]) => x)) + APART
+  const tall = Math.max(...half.outline.map(([, y]) => y))
+  const M = CASE_MARGIN
+  const keys: PlacedKey[] = []
+  const mirror: Record<string, string> = {}
+  const ids = ([cols, thumbs]: [string[], string[]]) => [...cols.flatMap((c) => c.split(' ')), ...thumbs]
+  const spots = [
+    ...half.columns.flatMap((c) => c.map(([x, y], j) => ({ x, y, r: 0, p: Math.min(4, j + 5 - Math.max(...half.columns.map((k) => k.length))) as PlacedKey['p'] }))),
+    ...half.thumbs.map(([x, y, r]) => ({ x, y, r, p: 4 as const })),
+  ]
+  const [left, right] = [ids(spec.split.left), ids(spec.split.right)]
+  if (left.length !== spots.length || right.length !== spots.length) throw new Error(`layout ${spec.id}: ${left.length} and ${right.length} caps for ${spots.length} switches`)
+  const put = (id: string, x: number, y: number, r: number, p: PlacedKey['p']) => {
+    const def = KEYS[id]
+    if (!def) throw new Error(`layout ${spec.id}: unknown key ${id}`)
+    keys.push({ id, x: x - def.w / 2 - M, y: y - def.h / 2 - M, w: def.w, h: def.h, p, r, rx: x - M, ry: y - M })
+  }
+  spots.forEach((s, i) => {
+    put(left[i], s.x, s.y, s.r, s.p)
+    put(right[i], wide - s.x, s.y, -s.r, s.p)
+    mirror[left[i]] = right[i]
+    mirror[right[i]] = left[i]
+  })
+  const body = half.outline.map(([x, y]) => [x - M, y - M] as Pt)
+  const twin = half.outline.map(([x, y]) => [wide - x - M, y - M] as Pt).reverse()
+  return {
+    id: spec.id, name: spec.name, short: spec.short, group: spec.group, keys, mirror,
+    width: wide - 2 * M,
+    height: tall - 2 * M,
+    cases: [body, twin],
+    knobs: half.knob && [half.knob[0], wide - half.knob[0]].map((x) => ({ x: x - M, y: half.knob![1] - M, r: 0.36 })),
+  }
+}
+
 function compile(spec: Spec): Layout {
+  if ('split' in spec) return compileSplit(spec)
   const keys: PlacedKey[] = []
   for (const b of spec.blocks) {
     for (const row of b.rows) {

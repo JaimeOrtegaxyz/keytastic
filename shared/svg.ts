@@ -208,6 +208,9 @@ const SHARED_DEFS =
   `<feColorMatrix in="t" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1.1 0 0 0 .55" result="l"/>` +
   `<feMerge><feMergeNode in="d"/><feMergeNode in="l"/></feMerge></filter>`
 
+/** The outlines of a case that is not a rectangle, as one path from the drawing's corner. */
+const casePath = (cases: NonNullable<Layout['cases']>) => cases.map((c) => `M${c.map(([x, y]) => `${n(x * U + PAD)} ${n(y * U + PAD)}`).join('L')}z`).join('')
+
 /** Pixel size of a rendered layout. */
 export function svgSize(layoutId: string, o: SvgOpts = {}): { width: number; height: number } {
   const layout: Layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
@@ -287,10 +290,21 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   out.push(`<g transform="translate(${m} ${m + titleH})">`)
   if (on('under') && o.showCase !== false) {
     // the case's own shadow on the desk, its chamfered edge, then its top surface
+    if (layout.cases) {
+      const d = casePath(layout.cases)
+      if (full) out.push(`<path d="${d}" transform="translate(0 15)" fill="#000" fill-opacity=".36" filter="url(#softer)"/>`)
+      out.push(`<clipPath id="body-${layout.id}"><path d="${d}"/></clipPath><path d="${d}" fill="url(#${cg})"/>`)
+      out.push(`<path d="${d}" fill="none" stroke="${shade(caseHex, -0.2)}" stroke-width="9" clip-path="url(#body-${layout.id})"/><path d="${d}" fill="none" stroke="url(#rim)" stroke-width="3"/>`)
+      for (const k of layout.knobs ?? []) {
+        const at = `cx="${n(k.x * U + PAD)}" cy="${n(k.y * U + PAD)}"`
+        out.push(`<circle ${at} r="${n(k.r * U + 3)}" transform="translate(1.5 7)" fill="#000" fill-opacity=".35"/><circle ${at} r="${n(k.r * U)}" fill="${shade(caseHex, -0.35)}"/><circle ${at} r="${n(k.r * U - 5)}" fill="url(#${cg})" stroke="${shade(caseHex, 0.18)}" stroke-width="1.4"/>`)
+      }
+    } else {
     if (full) out.push(`<rect x="12" y="30" width="${n(cw - 24)}" height="${n(ch - 16)}" rx="30" fill="#000" fill-opacity=".36" filter="url(#softer)"/>`)
     out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" fill="${shade(caseHex, -0.2)}"/>`)
     out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" fill="none" stroke="url(#rim)" stroke-width="3"/>`)
     out.push(`<rect x="5" y="4" width="${n(cw - 10)}" height="${n(ch - 10)}" rx="22" fill="url(#${cg})"/>`)
+    }
   }
   out.push(`<g transform="translate(${PAD} ${PAD})">`)
   if (on('under') && o.showCase !== false) {
@@ -313,7 +327,8 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     out.push(`<g pointer-events="none">${ring(' stroke="#0a0c10" stroke-opacity=".6" stroke-width="8"')}${ring(' fill-opacity=".16" stroke="#fff" stroke-width="3.5"', '#fff')}</g>`)
   }
   out.push('</g>')
-  if (on('over') && full && o.showCase !== false) out.push(`<rect width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
+  // grain is noise over a whole rectangle, so on a split it has to be cut to the halves
+  if (on('over') && full && o.showCase !== false) out.push(`${layout.cases ? `<clipPath id="bodies-${layout.id}"><path d="${casePath(layout.cases)}"/></clipPath>` : ''}<rect${layout.cases ? ' clip-path="url(#bodies-${layout.id})"' : ''} width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
   out.push('</g></svg>')
   return out.join('')
 }

@@ -66,7 +66,7 @@ Build the palette from them wherever one serves the picture, using its exact hex
 
 export function craftBrief(focus: string): string {
   const focusLayout = LAYOUT_BY_ID[focus] ?? LAYOUT_BY_ID.tkl
-  const small = focusLayout.group === '40s'
+  const small = !focusLayout.keys.some((k) => k.id === '2') // no number row
   return `You design "picture" keycap sets for mechanical keyboards: sets where differently coloured keycaps, seen from above, combine into an abstract image. Real examples of the genre:
 - GMK Greg: a yellow dog's face. Two white patches around the eyes (blocks of white keys on the left and right of the top rows), black eyes (3,4 and -,=), black nose (G,H plus B below), black whisker dots, black spacebar + alts as the mouth.
 - Domikey Watermelon: concentric bands. Dark green modifiers outside, a ring of light green rind, pink flesh across the alphas, a few scattered single black keys as seeds.

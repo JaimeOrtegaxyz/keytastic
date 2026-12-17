@@ -60,6 +60,7 @@ k('enter_iso', 'Enter', 'mod', 1.5, { h: 2, shape: 'iso', inherits: 'enter' })
 k('hash_iso', '~\n#', 'alpha', 1, { inherits: 'enter' })
 k('enter_1u', 'Ent', 'mod', 1, { inherits: 'enter' })
 k('enter_15', 'Enter', 'mod', 1.5, { inherits: 'enter' }) // Minivan
+k('enter_15v', 'Enter', 'mod', 1, { h: 1.5, inherits: 'enter' }) // a 1.5u cap standing up, under the thumb of a split
 k('caps_125', 'Caps', 'mod', 1.25, { inherits: 'caps' })
 
 // Shift row
@@ -111,6 +112,8 @@ k('space_6', '', 'space', 6, { inherits: 'space' })
 k('space_275', '', 'space', 2.75, { inherits: 'space' })
 k('space_225', '', 'space', 2.25, { inherits: 'space' })
 k('space_2', '', 'space', 2, { inherits: 'space' })
+k('space_15', '', 'space', 1, { h: 1.5, inherits: 'space' }) // standing up, like enter_15v
+k('space_1u', '', 'space', 1, { inherits: 'space' })
 
 // Nav cluster
 k('ins', 'Ins', 'nav')

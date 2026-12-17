@@ -5,7 +5,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { KEYS } from '../shared/keys.ts'
 import polygonClipping from 'polygon-clipping'
-import { LAYOUT_BY_ID, rotatePoint, type PlacedKey } from '../shared/layouts.ts'
+import { CASE_MARGIN, LAYOUT_BY_ID, rotatePoint, type PlacedKey, type Layout } from '../shared/layouts.ts'
 import { colorOf, type KitState } from '../shared/model.ts'
 import { HOMING, shade } from '../shared/svg.ts'
 import { legendLines, type LegendStyle } from '../shared/legends.ts'
@@ -23,11 +23,12 @@ const DISH = 0.04
 const CAP_Y = 0.1
 const TYPING_ANGLE = 0.11 // about 6 degrees
 const FLOOR_Y = -0.74
-const CASE_M = 0.42 // case margin around the keys
+const CASE_M = CASE_MARGIN // case margin around the keys
 const CASE_TOP = 0.27 // top deck height, local to the board
 const CASE_FRONT = 0.8 // case thickness at its front edge
 const WELL = 0.06 // clearance between the keys and the well walls
 const PLATE_TOP = CAP_Y - 0.015
+const BEV = 0.05 // the bevel along the deck's edge
 const FLOOR_R = 300 // the floor is a disc this wide around the origin; fog hides its edge
 const CASE_R = 0.32 // corner radius of the case, seen from above
 // The USB-C port: a pill-shaped cutout in the back wall with the connector's metal shell set back inside it.
@@ -410,27 +411,43 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   // local height at which the tilted body meets the level floor
   const bottomAt = (z: number) => (FLOOR_Y + 0.003 - py + z * Math.sin(TYPING_ANGLE)) / Math.cos(TYPING_ANGLE)
   const caseMat = new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0.45 })
-  for (const g of caseGeometries(W, D, bottomAt, layout.keys)) {
+  for (const g of caseGeometries(W, D, bottomAt, layout.keys, layout.cases)) {
     const mesh = new THREE.Mesh(g, caseMat)
     mesh.castShadow = true
     mesh.receiveShadow = true
     group.add(mesh)
   }
-  group.add(...portParts(W))
+  if (!layout.cases) group.add(...portParts(W))
   // plate: closes the well just under the caps, so nothing shows through between or beneath them
   const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75 })
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02), plateMat)
-  plate.position.set(W / 2, PLATE_TOP - 0.1, D / 2)
-  plate.receiveShadow = true
-  group.add(plate)
+  const plates = layout.cases
+    ? layout.cases.map((c) => new THREE.ShapeGeometry(flat(insetOutline(c, 0.08))).rotateX(-Math.PI / 2).translate(0, PLATE_TOP, 0))
+    : [new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02).translate(W / 2, PLATE_TOP - 0.1, D / 2)]
+  for (const g of plates) {
+    const plate = new THREE.Mesh(g, plateMat)
+    plate.receiveShadow = true
+    group.add(plate)
+  }
+  // rotary knobs, in the case's own metal
+  for (const k of layout.knobs ?? []) {
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(k.r * 0.95, k.r, 0.5, 48), caseMat)
+    knob.position.set(k.x, CASE_TOP + 0.25, k.y)
+    knob.castShadow = knob.receiveShadow = true
+    group.add(knob)
+  }
   // shadow core: an unseen block inside the body that only casts. Shadows are cast by the faces looking away from
   // the light, so without it the caster next to the floor is the outer wall itself, and the shadow test fails in a
   // thin line where the two meet. The core's faces sit well inside, which leaves no such line.
   const coreIn = 0.12, coreDepth = 2.5
-  const core = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * (CASE_M - coreIn), coreDepth, D + 2 * (CASE_M - coreIn)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }))
-  core.position.set(W / 2, -coreDepth / 2, D / 2)
-  core.castShadow = true
-  group.add(core)
+  const cores = layout.cases
+    ? layout.cases.map((c) => new THREE.ExtrudeGeometry(flat(insetOutline(c, coreIn)), { depth: coreDepth, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -coreDepth, 0))
+    : [new THREE.BoxGeometry(W + 2 * (CASE_M - coreIn), coreDepth, D + 2 * (CASE_M - coreIn)).translate(W / 2, -coreDepth / 2, D / 2)]
+  const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
+  for (const g of cores) {
+    const core = new THREE.Mesh(g, unseen)
+    core.castShadow = true
+    group.add(core)
+  }
   group.rotation.x = TYPING_ANGLE
   group.position.y = py
   group.userData.size = [W, D]
@@ -451,6 +468,27 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
 }
 
 type Pt = [number, number]
+
+/** An outline laid on the deck as a shape: shape y is -z, so it faces up once turned flat. */
+const flat = (r: Pt[]) => new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z)))
+
+/** An outline (positive area) moved inward by `d`, point for point. `d` stays under the radius of its corners. */
+export function insetOutline(r: Pt[], d: number): Pt[] {
+  if (!d) return r
+  return r.map(([x, z], i) => {
+    const [ax, az] = r[(i + r.length - 1) % r.length], [bx, bz] = r[(i + 1) % r.length]
+    const l1 = Math.hypot(x - ax, z - az), l2 = Math.hypot(bx - x, bz - z)
+    const n1: Pt = [-(z - az) / l1, (x - ax) / l1], n2: Pt = [-(bz - z) / l2, (bx - x) / l2]
+    const k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1])
+    return [x + k * (n1[0] + n2[0]), z + k * (n1[1] + n2[1])]
+  })
+}
+
+const inside = ([x, z]: Pt, r: Pt[]) => {
+  let c = false
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c
+  return c
+}
 
 /**
  * The wells cut into the top deck: the key footprints, each grown by the clearance, merged into as few outlines as
@@ -487,11 +525,32 @@ function area(r: Pt[]): number {
 /** Outer shell, the wells' inner walls, top deck (with a well cut out around each block of keys), and the back wall's flat with the port's cutout and its walls. Local to the board group. */
 export { fitShadow }
 
-export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[]): THREE.BufferGeometry[] {
+export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[], cases?: Pt[][]): THREE.BufferGeometry[] {
+  const all = wellOutlines(keys)
+  // a split: one body per half, each with the wells that lie in it
+  if (cases) return cases.flatMap((c) => bodyGeometries((inset) => insetOutline(c, inset), all.filter((w) => inside(w[0][0], c)), bottomAt))
   const N = 8
-  const BEV = 0.05
   const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, CASE_R - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)
-  const wells = wellOutlines(keys)
+  const [shell, walls, deck] = bodyGeometries(outline, all, bottomAt)
+
+  // The back wall's flat (one quad of the shell, between its two back corners) is taken out and put back as a panel
+  // with the port cut out of it. The shell keeps the normals it had with the quad in place, so the corners shade as before.
+  const M = outline(0).length
+  const backEdge = 3 * (N + 1) - 1 // the last point of the back-left corner; the next one starts the back-right corner
+  const idx = Array.from(shell.index!.array)
+  idx.splice((M + backEdge) * 6, 6)
+  shell.setIndex(idx)
+  const zb = -CASE_M
+  const panel = new THREE.Shape([[CASE_R - CASE_M, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, CASE_TOP - BEV], [CASE_R - CASE_M, CASE_TOP - BEV]].map(([x, y]) => new THREE.Vector2(-x, y)))
+  panel.holes.push(new THREE.Path(pill(PORT.w, PORT.h).map(([x, y]) => new THREE.Vector2(-(x + W / 2), y + PORT.y))))
+  const back = new THREE.ShapeGeometry(panel)
+  back.rotateY(Math.PI) // drawn mirrored facing +z, so that turned around it faces out of the back
+  back.translate(0, 0, zb)
+  return [shell, walls, deck, back, portWalls(W)]
+}
+
+/** One body: its outer shell, its wells' inner walls and its top deck. `outline` gives its edge moved in by some inset. */
+function bodyGeometries(outline: (inset: number) => Pt[], wells: Pt[][][], bottomAt: (z: number) => number): [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry] {
 
   const loft = (rings: { pts: Pt[]; y: (z: number) => number }[]) => {
     const pos: number[] = []
@@ -546,20 +605,7 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
   deck.rotateX(-Math.PI / 2)
   deck.translate(0, CASE_TOP, 0)
 
-  // The back wall's flat (one quad of the shell, between its two back corners) is taken out and put back as a panel
-  // with the port cut out of it. The shell keeps the normals it had with the quad in place, so the corners shade as before.
-  const M = outline(0).length
-  const backEdge = 3 * (N + 1) - 1 // the last point of the back-left corner; the next one starts the back-right corner
-  const idx = Array.from(shell.index!.array)
-  idx.splice((M + backEdge) * 6, 6)
-  shell.setIndex(idx)
-  const zb = -CASE_M
-  const panel = new THREE.Shape([[CASE_R - CASE_M, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, bottomAt(zb) + 0.05], [W + CASE_M - CASE_R, CASE_TOP - BEV], [CASE_R - CASE_M, CASE_TOP - BEV]].map(([x, y]) => new THREE.Vector2(-x, y)))
-  panel.holes.push(new THREE.Path(pill(PORT.w, PORT.h).map(([x, y]) => new THREE.Vector2(-(x + W / 2), y + PORT.y))))
-  const back = new THREE.ShapeGeometry(panel)
-  back.rotateY(Math.PI) // drawn mirrored facing +z, so that turned around it faces out of the back
-  back.translate(0, 0, zb)
-  return [shell, walls, deck, back, portWalls(W)]
+  return [shell, walls, deck]
 }
 
 /** A pill outline centred on the origin, counter-clockwise, in the plane of the back wall. */
@@ -664,8 +710,8 @@ function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D) {
 
 const CONTACT_PAD = 0.2 // share of the contact texture left empty around the body, for the falloff
 
-/** A blurred rounded rectangle: darkest under the body's edge, gone a little way out. */
-function contactTexture(): THREE.Texture {
+/** The case's footprint, blurred: darkest under the body's edge, gone a little way out. */
+function contactTexture(layout?: Layout): THREE.Texture {
   const cv = document.createElement('canvas')
   cv.width = 1024
   cv.height = 512
@@ -677,11 +723,27 @@ function contactTexture(): THREE.Texture {
     g.shadowBlur = blur
     g.shadowOffsetX = cv.width * 2
     g.beginPath()
-    g.roundRect(px - cv.width * 2, py, cv.width - 2 * px, cv.height - 2 * py, 18)
+    if (layout?.cases) {
+      const kx = (cv.width - 2 * px) / (layout.width + 2 * CASE_M), ky = (cv.height - 2 * py) / (layout.height + 2 * CASE_M)
+      for (const c of layout.cases) {
+        c.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](px - cv.width * 2 + (x + CASE_M) * kx, py + (z + CASE_M) * ky))
+        g.closePath()
+      }
+    } else g.roundRect(px - cv.width * 2, py, cv.width - 2 * px, cv.height - 2 * py, 18)
     g.fill()
   }
   const t = new THREE.CanvasTexture(cv)
   t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+const contacts = new Map<string, THREE.Texture>()
+/** The contact shadow of a layout: every plain case shares one, a split has its own. */
+function contactOf(layoutId: string): THREE.Texture {
+  const layout = LAYOUT_BY_ID[layoutId]
+  const key = layout?.cases ? layoutId : ''
+  let t = contacts.get(key)
+  if (!t) contacts.set(key, (t = contactTexture(key ? layout : undefined)))
   return t
 }
 
@@ -835,7 +897,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     ground.receiveShadow = true
     scene.add(ground)
     // the soft darkening where the body sits on the surface, which the single key light cannot give
-    const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: contactOf(''), transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
     contact.rotation.x = -Math.PI / 2
     contact.position.y = FLOOR_Y + 0.002
     contact.renderOrder = 1
@@ -1031,6 +1093,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       c.controls.maxDistance = dist * 2.2
     }
     aim(c)
+    ;(c.contact.material as THREE.MeshBasicMaterial).map = contactOf(layoutId)
     // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
     const fw = W + 2 * CASE_M, fd = (D + 2 * CASE_M) * Math.cos(TYPING_ANGLE)
     c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
