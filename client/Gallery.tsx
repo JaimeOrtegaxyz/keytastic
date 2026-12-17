@@ -308,6 +308,20 @@ const CardFace = memo(function CardFace({ p, number, layoutId, onStar, onRemove 
   )
 })
 
+/** Where the gallery was left: coming back from a kit lands on the same card, under the same filter and search. */
+const left = { filter: 'All' as Filter, q: '', y: 0 }
+
+/** Puts the page back where it was. It stands before the cards, so they find out where they are after it has moved. */
+function Return() {
+  useLayoutEffect(() => {
+    if (left.y) window.scrollTo(0, left.y)
+    const on = () => (left.y = window.scrollY)
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [])
+  return null
+}
+
 /** Which stretch of time is on screen, and a way straight to any other. */
 function Jump({ sections }: { sections: { label: string; items: Proposal[] }[] }) {
   const [at, setAt] = useState(0)
@@ -348,8 +362,9 @@ function Jump({ sections }: { sections: { label: string; items: Proposal[] }[] }
 }
 
 export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void }) {
-  const [filter, setFilter] = useState<Filter>('All')
-  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<Filter>(left.filter)
+  const [q, setQ] = useState(left.q)
+  useEffect(() => void Object.assign(left, { filter, q }), [filter, q])
   const [layoutId, setLayoutId] = useLayoutId()
 
   // ← and → step through the layouts here as they do in the editor
@@ -445,6 +460,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
       <LayoutPicker layoutId={layoutId} onChange={setLayoutId} className="pinned">
         <Jump sections={days} />
       </LayoutPicker>
+      <Return />
 
       <Flip sig={sig}>
       <Pending jobs={jobs} layoutId={layoutId} />
