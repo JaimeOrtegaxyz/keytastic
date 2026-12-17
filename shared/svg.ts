@@ -265,7 +265,16 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     caps.push(`<g class="key" data-key="${key.id}" data-c="${c.hex.slice(1)}" style="--kx:${n(key.x)};--ky:${n(key.y)}"${rot}><g transform="translate(${n(key.x * U)} ${n(key.y * U)})">${inner}</g></g>`)
   }
 
-  const all = (grow: number, fill: string, dx = 0, dy = 0, r?: number) => layout.keys.map((k) => place(k, outline(k, grow, fill, r), dx, dy)).join('')
+  // one outline under every key. The plain ones go into a single path: four of these per board, times every board in the
+  // gallery, is most of what a page has to build
+  const all = (grow: number, fill: string, dx = 0, dy = 0, r = R_OUT + grow) => {
+    const odd = layout.keys.filter((k) => k.r || KEYS[k.id].shape === 'iso')
+    const d = layout.keys.filter((k) => !odd.includes(k)).map((k) => {
+      const w = k.w * U - 2 * GAP + 2 * grow, h = k.h * U - 2 * GAP + 2 * grow
+      return `M${n(k.x * U + dx + GAP - grow + r)} ${n(k.y * U + dy + GAP - grow)}h${n(w - 2 * r)}a${r} ${r} 0 0 1 ${r} ${r}v${n(h - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${r}h${n(2 * r - w)}a${r} ${r} 0 0 1 ${-r} ${-r}v${n(2 * r - h)}a${r} ${r} 0 0 1 ${r} ${-r}z`
+    })
+    return `<path d="${d.join('')}" fill="${fill}"/>${odd.map((k) => place(k, outline(k, grow, fill, r), dx, dy)).join('')}`
+  }
   const cg = `cg${caseHex.slice(1)}`
   defs.set(cg, `<linearGradient id="${cg}" x1="0" y1="0" x2="0.25" y2="1"><stop offset="0" stop-color="${shade(caseHex, 0.07)}"/><stop offset="1" stop-color="${shade(caseHex, -0.09)}"/></linearGradient>`)
 
