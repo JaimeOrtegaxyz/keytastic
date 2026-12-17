@@ -20,6 +20,7 @@ export type PlacedKey = {
 export type Layout = {
   id: string
   name: string
+  short: string // what it is called next to its group's name
   group: string
   keys: PlacedKey[]
   width: number
@@ -32,15 +33,19 @@ const Q = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p']
 const A = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l']
 const Z = ['z', 'x', 'c', 'v', 'b', 'n', 'm']
 
-type Bottom = 'std' | 'tsangan' | 'wkl' | 'hhkb'
+type Bottom = 'std' | 'tsangan' | 'wkl' | 'hhkb' | 'arrows' | 'blocker' | 'blocker7'
 const BOTTOMS: Record<Bottom, Item[]> = {
   std: ['lctrl', 'lmeta', 'lalt', 'space', 'ralt', 'rmeta', 'fn', 'rctrl'],
   tsangan: ['lctrl_15', 'lmeta_1u', 'lalt_15', 'space_7', 'ralt_15', 'rmeta_1u', 'rctrl_15'],
   wkl: ['lctrl_15', 1, 'lalt_15', 'space_7', 'ralt_15', 1, 'rctrl_15'],
   hhkb: [1.5, 'lalt_1u', 'lmeta_15', 'space_7', 'rmeta_15', 'ralt_1u', 1.5],
+  // with the arrows tucked in: three 1u modifiers hard against them, or full-size ones and a gap (the "blocker")
+  arrows: ['lctrl', 'lmeta', 'lalt', 'space', 'ralt_1u', 'fn_1u', 'rctrl_1u', 'left', 'down', 'right'],
+  blocker: ['lctrl', 'lmeta', 'lalt', 'space', 'ralt', 'rctrl', 0.5, 'left', 'down', 'right'],
+  blocker7: ['lctrl_15', 'lmeta_1u', 'lalt_15', 'space_7', 'ralt_15', 0.5, 'left', 'down', 'right'],
 }
 
-type MainOpts = { y?: number; iso?: boolean; bottom?: Bottom | Item[]; first?: string; hhkbTop?: boolean; rshift?: Item[] }
+type MainOpts = { y?: number; iso?: boolean; bottom?: Bottom | Item[]; first?: string; hhkbTop?: boolean; lshift?: string; rshift?: Item[] }
 
 /** The 15u main cluster: number row to bottom row. */
 function main(o: MainOpts = {}): Row[] {
@@ -63,7 +68,7 @@ function main(o: MainOpts = {}): Row[] {
     rows.push({ y, p: 1, keys: [first, ...NUM, 'bksp'] })
     rows.push({ y: y + 1, p: 2, keys: ['tab', ...Q, 'lbracket', 'rbracket', 'bslash'] })
     rows.push({ y: y + 2, p: 3, keys: ['caps', ...A, 'semicolon', 'quote', 'enter'] })
-    rows.push({ y: y + 3, p: 4, keys: ['lshift', ...Z, 'comma', 'period', 'slash', ...rshift] })
+    rows.push({ y: y + 3, p: 4, keys: [o.lshift ?? 'lshift', ...Z, 'comma', 'period', 'slash', ...rshift] })
   }
   rows.push({ y: y + 4, p: 4, keys: bottom })
   return rows
@@ -72,43 +77,54 @@ function main(o: MainOpts = {}): Row[] {
 const FROW: Item[] = ['esc', 1, 'f1', 'f2', 'f3', 'f4', 0.5, 'f5', 'f6', 'f7', 'f8', 0.5, 'f9', 'f10', 'f11', 'f12']
 const FROW13: Item[] = ['esc', 0.25, 'f1', 'f2', 'f3', 'f4', 0.25, 'f5', 'f6', 'f7', 'f8', 0.25, 'f9', 'f10', 'f11', 'f12', 0.25, 'f13']
 
-function nav(x: number): Row[] {
+const FROW_EXPLODED: Item[] = [...FROW13.slice(0, -1), 'del', 0.25, 'ins']
+
+/** The nav cluster and arrows of a TKL. `y` is the number row's. Without an F row its top three keys go too. */
+function nav(x: number, y = 1.5): Row[] {
+  const rows: Row[] = [
+    { y, p: 1, x, keys: ['ins', 'home', 'pgup'] },
+    { y: y + 1, p: 2, x, keys: ['del', 'end', 'pgdn'] },
+    { y: y + 3, p: 4, x: x + 1, keys: ['up'] },
+    { y: y + 4, p: 4, x, keys: ['left', 'down', 'right'] },
+  ]
+  return y ? [{ y: 0, p: 1, x, keys: ['prtsc', 'scrlk', 'pause'] }, ...rows] : rows
+}
+
+/** The numpad. `y` is the number row's. A wide zero, or where an arrow takes its left half, a 1u one. */
+function numpad(x: number, y = 1.5, zero: 'wide' | '1u' = 'wide'): Row[] {
   return [
-    { y: 0, p: 1, x, keys: ['prtsc', 'scrlk', 'pause'] },
-    { y: 1.5, p: 1, x, keys: ['ins', 'home', 'pgup'] },
-    { y: 2.5, p: 2, x, keys: ['del', 'end', 'pgdn'] },
-    { y: 4.5, p: 4, x: x + 1, keys: ['up'] },
-    { y: 5.5, p: 4, x, keys: ['left', 'down', 'right'] },
+    { y, p: 1, x, keys: ['numlock', 'np_div', 'np_mul', 'np_sub'] },
+    { y: y + 1, p: 2, x, keys: ['np7', 'np8', 'np9', 'np_add'] },
+    { y: y + 2, p: 3, x, keys: ['np4', 'np5', 'np6'] },
+    { y: y + 3, p: 4, x, keys: ['np1', 'np2', 'np3', 'np_enter'] },
+    zero === 'wide' ? { y: y + 4, p: 4, x, keys: ['np0', 'np_dot'] } : { y: y + 4, p: 4, x: x + 1, keys: ['np0_1u', 'np_dot'] },
   ]
 }
 
-function numpad(x: number): Row[] {
-  return [
-    { y: 1.5, p: 1, x, keys: ['numlock', 'np_div', 'np_mul', 'np_sub'] },
-    { y: 2.5, p: 2, x, keys: ['np7', 'np8', 'np9', 'np_add'] },
-    { y: 3.5, p: 3, x, keys: ['np4', 'np5', 'np6'] },
-    { y: 4.5, p: 4, x, keys: ['np1', 'np2', 'np3', 'np_enter'] },
-    { y: 5.5, p: 4, x, keys: ['np0', 'np_dot'] },
-  ]
+/** `y`: how far the number row sits under the F row. A normal board leaves half a unit, an F13 one a quarter. */
+function tkl(o: MainOpts = {}, frow: Item[] = FROW, y = 1.5): Block[] {
+  return [{ rows: [{ y: 0, p: 1, keys: frow }, ...main({ ...o, y }), ...nav(15.25, y)] }]
 }
 
-function tkl(o: MainOpts = {}, frow: Item[] = FROW): Block[] {
-  return [{ rows: [{ y: 0, p: 1, keys: frow }, ...main({ ...o, y: 1.5 }), ...nav(15.25)] }]
-}
-
-const compactBottom: Item[] = ['lctrl', 'lmeta', 'lalt', 'space', 'ralt_1u', 'fn_1u', 'rctrl_1u', 'left', 'down', 'right']
-
-/** 65% / 75% share a main cluster with a right-hand column and inset arrows. */
-function compact(y: number, col: [string, string, string, string]): Row[] {
-  const rows = main({ y, bottom: compactBottom, rshift: ['rshift_175', 'up', col[3]] })
-  rows[0].keys.push(col[0])
-  rows[1].keys.push(col[1])
-  rows[2].keys.push(col[2])
+/** A 65%, which is also the body of a 75%: the main cluster, a column on its right, and the arrows inset. */
+function compact(y: number, col: [string, string, string, string], bottom: Bottom = 'arrows'): Row[] {
+  const rows = main({ y, bottom, first: y ? 'grave' : 'esc', rshift: ['rshift_175', 'up', col[3]] })
+  for (const i of [0, 1, 2]) rows[i].keys.push(col[i])
   return rows
 }
 
-// Alice: outer columns stay square, the two alpha halves rotate ±12° around their top outer corners.
-function alice(): Block[] {
+/** The arrows pushed out of the main cluster by a quarter unit, right and down, as on an exploded board. `y`: the shift row's. */
+const looseArrows = (y: number): Row[] => [
+  { y: y + 0.25, p: 4, x: 14.25, keys: ['up'] },
+  { y: y + 1.25, p: 4, x: 13.25, keys: ['left', 'down', 'right'] },
+]
+const looseMain = (y: number) => main({ y, bottom: ['lctrl', 'lmeta', 'lalt', 'space', 'ralt_1u', 'fn_1u', 'rctrl_1u'], rshift: ['rshift_175'], first: y ? 'grave' : 'esc' })
+
+/**
+ * Alice: outer columns stay square, the two alpha halves rotate ±12° around their top outer corners, and three keys run
+ * down the left edge. An Arisu is the same board with those three on the right, over a set of arrows.
+ */
+function alice(arisu = false): Block[] {
   const R = 12
   const L = 3.15 // pivot x of the left half (top-left of "2")
   const P = 14.41 // pivot x of the right half (top-right of "=")
@@ -121,7 +137,7 @@ function alice(): Block[] {
       { y: 1, p: 2, x: L + 0.5, keys: ['w', 'e', 'r', 't'] },
       { y: 2, p: 3, x: L + 0.75, keys: ['s', 'd', 'f', 'g'] },
       { y: 3, p: 4, x: L + 1.25, keys: ['x', 'c', 'v', 'b'] },
-      { y: 4, p: 4, x: L + 1.5, keys: ['lalt_15', 'space_225', 'fn_1u'] },
+      { y: 4, p: 4, x: L + 1.5, keys: ['lalt_15', 'space_2', 'fn'] },
     ],
   }
   const right: Block = {
@@ -138,7 +154,7 @@ function alice(): Block[] {
   }
   const outer: Block = {
     rows: [
-      { y: 0, p: 1, x: L - 2.25, keys: ['esc', '1'] },
+      { y: 0, p: 1, x: L - 2.25, keys: [arisu ? 'esc' : 'grave', '1'] },
       { y: 1, p: 2, x: L - 2.45, keys: ['tab', 'q'] },
       { y: 2, p: 3, x: L - 2.65, keys: ['caps', 'a'] },
       { y: 3, p: 4, x: L - 3.15, keys: ['lshift', 'z'] },
@@ -146,98 +162,151 @@ function alice(): Block[] {
       { y: 0, p: 1, x: P + 0.25, keys: ['bksp'] },
       { y: 1, p: 2, x: P - 0.05, keys: ['rbracket', 'bslash'] },
       { y: 2, p: 3, x: P + 0.4, keys: ['enter'] },
-      { y: 3, p: 4, x: P + 0.1, keys: ['rshift_175', 'fn_r4'] },
-      { y: 4, p: 4, x: P + 1.35, keys: ['rctrl_15'] },
+      ...(arisu
+        ? ([
+            { y: 3, p: 4, x: P + 0.15, keys: ['rshift_175'] },
+            { y: 0, p: 1, x: P + 2.55, keys: ['del'] },
+            { y: 1, p: 2, x: P + 2.75, keys: ['pgup'] },
+            { y: 2, p: 3, x: P + 2.95, keys: ['pgdn'] },
+            { y: 3.25, p: 4, x: P + 2.15, keys: ['up'] },
+            { y: 4.25, p: 4, x: P + 1.15, keys: ['left', 'down', 'right'] },
+          ] as Row[])
+        : ([
+            { y: 3, p: 4, x: P + 0.15, keys: ['rshift_175', 'fn_r4'] },
+            { y: 4, p: 4, x: P + 1.35, keys: ['rctrl_15'] },
+            { y: 0, p: 1, x: L - 3.4, keys: ['esc'] },
+            { y: 1, p: 2, x: L - 3.6, keys: ['pgup'] },
+            { y: 2, p: 3, x: L - 3.8, keys: ['pgdn'] },
+          ] as Row[])),
     ],
   }
   return [outer, left, right]
 }
 
 // `main` is the width of the symmetric main block (default 15u); 0 turns mirroring off
-type Spec = { id: string; name: string; group: string; blocks: Block[]; main?: number }
+type Spec = { id: string; name: string; short: string; group: string; blocks: Block[]; main?: number }
 
+const rows = (...r: Row[]): Block[] => [{ rows: r }]
+
+// The layouts custom boards are made in. Key positions follow QMK's community layouts where there is one, and otherwise a
+// board known for it: GMMK Pro and Keychron Q1 (exploded 75), Mode 75S (75 with a blocker), Brutal v2 1800, Arisu, Minivan.
 const SPECS: Spec[] = [
-  // largest to smallest: the dial, the arrow keys and the all-layouts sheet all follow this order
+  // largest to smallest: the picker, the arrow keys and the all-layouts sheet all follow this order
+  { id: 'full', name: 'Full-size', short: 'Standard', group: 'Full', blocks: rows({ y: 0, p: 1, keys: FROW }, ...main({ y: 1.5 }), ...nav(15.25), ...numpad(18.5)) },
   {
-    id: 'full',
-    name: 'Full-size',
-    group: 'Large',
-    blocks: [{ rows: [{ y: 0, p: 1, keys: FROW }, ...main({ y: 1.5 }), ...nav(15.25), ...numpad(18.5)] }],
+    id: '1800',
+    name: '1800',
+    short: '1800',
+    group: 'Full',
+    blocks: rows({ y: 0, p: 1, keys: [...FROW13.slice(0, -1), 'del', 0.5, 'home', 'end', 'pgup', 'pgdn'] }, ...looseMain(1.25), ...looseArrows(4.25), ...numpad(15.5, 1.25, '1u')),
   },
-  { id: 'tkl', name: 'TKL', group: 'TKL', blocks: tkl() },
-  { id: 'tkl-iso', name: 'TKL ISO', group: 'TKL', blocks: tkl({ iso: true }) },
-  { id: 'tkl-wkl', name: 'TKL WKL', group: 'TKL', blocks: tkl({ bottom: 'wkl' }) },
-  { id: 'tkl-tsangan', name: 'TKL 7u', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }) },
-  { id: 'tkl-f13', name: 'TKL F13', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }, FROW13) },
+  {
+    id: '96',
+    name: '96%',
+    short: '96%',
+    group: 'Full',
+    blocks: rows(
+      { y: 0, p: 1, keys: ['esc', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12', 'prtsc', 'del', 'home', 'end', 'pgup', 'pgdn'] },
+      ...main({ y: 1, bottom: 'arrows', rshift: ['rshift_175', 'up'] }),
+      ...numpad(15, 1, '1u'),
+    ),
+  },
+  { id: '1800-frl', name: 'FRL 1800', short: 'FRL 1800', group: 'Full', blocks: rows(...looseMain(0), ...looseArrows(3), ...numpad(15.5, 0, '1u')) },
+  { id: 'tkl', name: 'TKL', short: 'Standard', group: 'TKL', blocks: tkl() },
+  { id: 'tkl-f13', name: 'TKL F13', short: 'F13', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }, FROW13, 1.25) },
+  { id: 'tkl-wkl', name: 'TKL WKL', short: 'WKL', group: 'TKL', blocks: tkl({ bottom: 'wkl' }) },
+  { id: 'tkl-tsangan', name: 'TKL 7u', short: '7u', group: 'TKL', blocks: tkl({ bottom: 'tsangan' }) },
+  { id: 'tkl-frl', name: 'FRL TKL', short: 'FRL', group: 'TKL', blocks: rows(...main({ first: 'esc' }), ...nav(15.25, 0)) },
+  { id: 'tkl-iso', name: 'TKL ISO', short: 'ISO', group: 'TKL', blocks: tkl({ iso: true }) },
   {
     id: '75',
     name: '75%',
-    group: 'Compact',
-    blocks: [
-      {
-        rows: [
-          { y: 0, p: 1, keys: ['esc', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12', 'prtsc', 'pause', 'del'] },
-          ...compact(1, ['home', 'pgup', 'pgdn', 'end']),
-        ],
-      },
-    ],
+    short: 'Compact',
+    group: '75%',
+    blocks: rows(
+      { y: 0, p: 1, keys: ['esc', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10', 'f11', 'f12', 'prtsc', 'pause', 'del'] },
+      ...compact(1, ['home', 'pgup', 'pgdn', 'end']),
+    ),
   },
-  { id: '65', name: '65%', group: 'Compact', blocks: [{ rows: compact(0, ['del', 'pgup', 'pgdn', 'end']) }] },
-  { id: '60', name: '60%', group: '60%', blocks: [{ rows: main({ first: 'esc' }) }] },
-  { id: '60-iso', name: '60% ISO', group: '60%', blocks: [{ rows: main({ first: 'esc', iso: true }) }] },
-  { id: '60-tsangan', name: '60% 7u', group: '60%', blocks: [{ rows: main({ first: 'esc', bottom: 'tsangan' }) }] },
-  { id: '60-wkl', name: '60% WKL', group: '60%', blocks: [{ rows: main({ first: 'esc', bottom: 'wkl' }) }] },
-  { id: 'hhkb', name: 'HHKB', group: '60%', blocks: [{ rows: main({ hhkbTop: true, bottom: 'hhkb' }) }] },
+  {
+    id: '75-exploded',
+    name: 'Exploded 75%',
+    short: 'Exploded',
+    group: '75%',
+    blocks: rows(
+      { y: 0, p: 1, keys: FROW_EXPLODED },
+      ...looseMain(1.25),
+      ...looseArrows(4.25),
+      ...(['home', 'pgup', 'pgdn'].map((id, i) => ({ y: 1.25 + i, p: i + 1, x: 15.25, keys: [id] })) as Row[]),
+    ),
+  },
+  {
+    id: '75-blocker',
+    name: '75% blocker',
+    short: 'Blocker',
+    group: '75%',
+    blocks: rows(
+      { y: 0, p: 1, keys: ['esc', 0.5, 'f1', 'f2', 'f3', 'f4', 0.5, 'f5', 'f6', 'f7', 'f8', 0.5, 'f9', 'f10', 'f11', 'f12', 0.5, 'del'] },
+      ...compact(1.5, ['home', 'pgup', 'pgdn', 'end'], 'blocker'),
+    ),
+  },
+  { id: '65', name: '65%', short: 'Standard', group: '65%', blocks: rows(...compact(0, ['del', 'pgup', 'pgdn', 'end'])) },
+  { id: '65-blocker', name: '65% blocker', short: 'Blocker', group: '65%', blocks: rows(...compact(0, ['del', 'pgup', 'pgdn', 'end'], 'blocker')) },
+  { id: '65-blocker-7u', name: '65% blocker 7u', short: 'Blocker 7u', group: '65%', blocks: rows(...compact(0, ['del', 'pgup', 'pgdn', 'end'], 'blocker7')) },
+  { id: '60', name: '60%', short: 'Standard', group: '60%', blocks: rows(...main({ first: 'esc' })) },
+  { id: 'hhkb', name: 'HHKB', short: 'HHKB', group: '60%', blocks: rows(...main({ hhkbTop: true, bottom: 'hhkb' })) },
+  { id: '60-wkl', name: '60% WKL', short: 'WKL', group: '60%', blocks: rows(...main({ first: 'esc', bottom: 'wkl' })) },
+  { id: '60-tsangan', name: '60% 7u', short: '7u', group: '60%', blocks: rows(...main({ first: 'esc', bottom: 'tsangan' })) },
+  {
+    id: '60-arrows',
+    name: '60% arrows',
+    short: 'Arrows',
+    group: '60%',
+    blocks: rows(...main({ first: 'esc', lshift: 'lshift_2', rshift: ['rshift_1u', 'up', 'del'], bottom: ['lctrl', 'lmeta', 'lalt', 'space', 'ralt_1u', 'fn_1u', 'left', 'down', 'right'] })),
+  },
+  { id: '60-iso', name: '60% ISO', short: 'ISO', group: '60%', blocks: rows(...main({ first: 'esc', iso: true })) },
+  { id: 'alice', name: 'Alice', short: 'Alice', group: 'Alice', blocks: alice(), main: 0 },
+  { id: 'arisu', name: 'Arisu', short: 'Arisu', group: 'Alice', blocks: alice(true), main: 0 },
   {
     id: '40',
-    name: '40% staggered',
-    group: 'Small',
-    main: 13,
-    blocks: [
-      {
-        rows: [
-          { y: 0, p: 2, keys: ['tab', ...Q, 'bksp_15'] },
-          { y: 1, p: 3, keys: ['caps', ...A, 'enter'] },
-          { y: 2, p: 4, keys: ['lshift', ...Z, 'comma', 'period', 'rshift_175'] },
-          { y: 3, p: 4, keys: ['lctrl_15', 'lmeta', 'lalt', 'space_275', 'space_225', 'ralt', 'rmeta', 'rctrl_15'] },
-        ],
-      },
-    ],
+    name: 'Minivan',
+    short: 'Minivan',
+    group: '40s',
+    main: 12.75,
+    blocks: rows(
+      { y: 0, p: 2, keys: ['tab_1u', ...Q, 'bksp_175'] },
+      { y: 1, p: 3, keys: ['caps_125', ...A, 'semicolon', 'enter_15'] },
+      { y: 2, p: 4, keys: ['lshift_175', ...Z, 'comma', 'period', 'slash', 'rshift_1u'] },
+      { y: 3, p: 4, keys: ['lctrl', 'lalt_15', 'lmeta', 'space_225', 'space_2', 'rmeta', 'ralt_15', 'rctrl_175'] },
+    ),
   },
   {
     id: 'planck',
     name: 'Ortho 4×12',
-    group: 'Small',
+    short: 'Ortho 4×12',
+    group: '40s',
     main: 12,
-    blocks: [
-      {
-        rows: [
-          { y: 0, p: 2, keys: ['tab_1u', ...Q, 'bksp_1u'] },
-          { y: 1, p: 3, keys: ['caps_1u', ...A, 'semicolon', 'quote'] },
-          { y: 2, p: 4, keys: ['lshift_1u', ...Z, 'comma', 'period', 'slash', 'enter_1u'] },
-          { y: 3, p: 4, keys: ['lctrl_1u', 'fn_1u', 'lmeta_1u', 'lalt_1u', 'lower_1u', 'space_2', 'raise_1u', 'left', 'down', 'up', 'right'] },
-        ],
-      },
-    ],
+    blocks: rows(
+      { y: 0, p: 2, keys: ['tab_1u', ...Q, 'bksp_1u'] },
+      { y: 1, p: 3, keys: ['caps_1u', ...A, 'semicolon', 'quote'] },
+      { y: 2, p: 4, keys: ['lshift_1u', ...Z, 'comma', 'period', 'slash', 'enter_1u'] },
+      { y: 3, p: 4, keys: ['lctrl_1u', 'fn_1u', 'lmeta_1u', 'lalt_1u', 'lower_1u', 'space_2', 'raise_1u', 'left', 'down', 'up', 'right'] },
+    ),
   },
   {
     id: 'preonic',
     name: 'Ortho 5×12',
-    group: 'Small',
+    short: 'Ortho 5×12',
+    group: '40s',
     main: 12,
-    blocks: [
-      {
-        rows: [
-          { y: 0, p: 1, keys: ['grave', ...NUM.slice(0, 10), 'bksp_1u'] },
-          { y: 1, p: 2, keys: ['tab_1u', ...Q, 'bslash_1u'] },
-          { y: 2, p: 3, keys: ['caps_1u', ...A, 'semicolon', 'quote'] },
-          { y: 3, p: 4, keys: ['lshift_1u', ...Z, 'comma', 'period', 'slash', 'enter_1u'] },
-          { y: 4, p: 4, keys: ['lctrl_1u', 'fn_1u', 'lmeta_1u', 'lalt_1u', 'lower_1u', 'space_2', 'raise_1u', 'left', 'down', 'up', 'right'] },
-        ],
-      },
-    ],
+    blocks: rows(
+      { y: 0, p: 1, keys: ['grave', ...NUM.slice(0, 10), 'bksp_1u'] },
+      { y: 1, p: 2, keys: ['tab_1u', ...Q, 'bslash_1u'] },
+      { y: 2, p: 3, keys: ['caps_1u', ...A, 'semicolon', 'quote'] },
+      { y: 3, p: 4, keys: ['lshift_1u', ...Z, 'comma', 'period', 'slash', 'enter_1u'] },
+      { y: 4, p: 4, keys: ['lctrl_1u', 'fn_1u', 'lmeta_1u', 'lalt_1u', 'lower_1u', 'space_2', 'raise_1u', 'left', 'down', 'up', 'right'] },
+    ),
   },
-  { id: 'alice', name: 'Alice', group: 'Small', blocks: alice(), main: 0 },
 ]
 
 export function rotatePoint(x: number, y: number, r: number, rx: number, ry: number): [number, number] {
@@ -316,7 +385,7 @@ function compile(spec: Spec): Layout {
   for (const key of keys) {
     key.x -= minX; key.y -= minY; key.rx -= minX; key.ry -= minY
   }
-  return { id: spec.id, name: spec.name, group: spec.group, keys, width: maxX - minX, height: maxY - minY, mirror: mirrorMap(keys, spec.main ?? 15) }
+  return { id: spec.id, name: spec.name, short: spec.short, group: spec.group, keys, width: maxX - minX, height: maxY - minY, mirror: mirrorMap(keys, spec.main ?? 15) }
 }
 
 export const LAYOUTS: Layout[] = SPECS.map(compile)

@@ -66,7 +66,7 @@ Build the palette from them wherever one serves the picture, using its exact hex
 
 export function craftBrief(focus: string): string {
   const focusLayout = LAYOUT_BY_ID[focus] ?? LAYOUT_BY_ID.tkl
-  const small = ['40', 'planck', 'preonic'].includes(focusLayout.id)
+  const small = focusLayout.group === '40s'
   return `You design "picture" keycap sets for mechanical keyboards: sets where differently coloured keycaps, seen from above, combine into an abstract image. Real examples of the genre:
 - GMK Greg: a yellow dog's face. Two white patches around the eyes (blocks of white keys on the left and right of the top rows), black eyes (3,4 and -,=), black nose (G,H plus B below), black whisker dots, black spacebar + alts as the mouth.
 - Domikey Watermelon: concentric bands. Dark green modifiers outside, a ring of light green rind, pink flesh across the alphas, a few scattered single black keys as seeds.
@@ -93,7 +93,7 @@ LAYOUT SUBSETS (same caps, fewer of them)
 - 60% and HHKB: only the five main rows (number row to bottom row). No F row, no nav cluster. On 60% the top-left key is esc, not grave.
 - 65%: the 60% block plus a right-hand column (del, pgup, pgdn, end) and the arrows.
 - 75%: 65% plus the F row directly above.
-- 40%: only the tab / caps / shift / bottom rows. No number row, no [ ] \\ ; ' / keys.
+- 40%: only the tab / caps / shift / bottom rows. No number row, no [ ] \\ ' keys.
 - Full-size: TKL plus numpad.
 So: the picture MUST read on the five main rows alone (60%). The F row, nav cluster and numpad may extend it (ears, sky, hair, background, a secondary motif) but must never carry an essential feature.${small ? `\nThis idea is composed for a 40% board: put the whole picture inside the tab/caps/shift/bottom rows (keys q-p, a-l, z-m, comma, period and the modifiers around them). Larger layouts then show it with extra background around.` : ''}
 

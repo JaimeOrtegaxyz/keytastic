@@ -35,7 +35,7 @@ const ADVANCE = 0.66 // a monoline capital's average advance, as a share of the 
 const ONE_U_FACE = 0.67 // the top face of a 1u cap is about this wide and deep
 
 // caps on the right of the board whose word sits against the right edge on a GMK set, the way the left ones sit against the left
-const RIGHT = new Set(['enter', 'enter_iso', 'bksp', 'rshift', 'rshift_175', 'ralt', 'ralt_15', 'rmeta', 'rmeta_15', 'fn', 'rctrl', 'rctrl_15'])
+const RIGHT = new Set(['enter', 'enter_iso', 'bksp', 'rshift', 'rshift_175', 'ralt', 'ralt_15', 'rmeta', 'rmeta_15', 'fn', 'rctrl', 'rctrl_15', 'rctrl_175', 'bksp_175', 'enter_15'])
 const ARROWS: Record<string, string> = { '↑': '▲', '←': '◀', '↓': '▼', '→': '▶' }
 
 /** The lines of one cap's legend in a style other than 'plain'. `fw`, `fh`: the top face's size in key units. */

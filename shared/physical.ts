@@ -8,22 +8,22 @@ const CODES: Record<string, string[]> = {
   Backquote: ['grave'],
   Minus: ['minus'],
   Equal: ['equal'],
-  Backspace: ['bksp', 'bksp_15', 'bksp_1u'],
+  Backspace: ['bksp', 'bksp_175', 'bksp_15', 'bksp_1u'],
   Tab: ['tab', 'tab_1u'],
   BracketLeft: ['lbracket'],
   BracketRight: ['rbracket'],
   // on an ISO board the key left of Enter reports itself as Backslash
   Backslash: ['bslash', 'bslash_1u', 'hash_iso'],
   IntlBackslash: ['bslash_iso'],
-  CapsLock: ['caps', 'ctrl_175', 'caps_1u'],
+  CapsLock: ['caps', 'ctrl_175', 'caps_125', 'caps_1u'],
   Semicolon: ['semicolon'],
   Quote: ['quote'],
-  Enter: ['enter', 'enter_iso', 'enter_1u'],
-  ShiftLeft: ['lshift', 'lshift_125', 'lshift_1u'],
+  Enter: ['enter', 'enter_iso', 'enter_15', 'enter_1u'],
+  ShiftLeft: ['lshift', 'lshift_2', 'lshift_175', 'lshift_125', 'lshift_1u'],
   Comma: ['comma'],
   Period: ['period'],
   Slash: ['slash'],
-  ShiftRight: ['rshift', 'rshift_175'],
+  ShiftRight: ['rshift', 'rshift_175', 'rshift_1u'],
   AltLeft: ['lalt', 'lalt_15', 'lalt_1u'],
   Space: ['space', 'space_7', 'space_6', 'space_275', 'space_225', 'space_2'],
   AltRight: ['ralt', 'ralt_15', 'ralt_1u'],
@@ -53,6 +53,7 @@ for (let i = 0; i <= 9; i++) {
   CODES[`Digit${i}`] = [String(i)]
   CODES[`Numpad${i}`] = [`np${i}`]
 }
+CODES.Numpad0 = ['np0', 'np0_1u']
 for (let i = 1; i <= 12; i++) CODES[`F${i}`] = [`f${i}`]
 CODES.F13 = ['f13']
 

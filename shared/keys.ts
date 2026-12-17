@@ -45,7 +45,8 @@ for (const c of 'qwertyuiop') k(c, c.toUpperCase(), 'alpha')
 k('lbracket', '{\n[', 'alpha')
 k('rbracket', '}\n]', 'alpha')
 k('bslash', '|\n\\', 'mod', 1.5)
-k('bksp_15', 'Bksp', 'mod', 1.5, { inherits: 'bslash' }) // HHKB / 40% backspace
+k('bksp_15', 'Bksp', 'mod', 1.5, { inherits: 'bslash' }) // HHKB backspace
+k('bksp_175', 'Bksp', 'mod', 1.75, { inherits: 'bksp' }) // Minivan backspace
 
 // Home row
 k('caps', 'Caps Lock', 'mod', 1.75)
@@ -58,11 +59,15 @@ k('enter', 'Enter', 'mod', 2.25)
 k('enter_iso', 'Enter', 'mod', 1.5, { h: 2, shape: 'iso', inherits: 'enter' })
 k('hash_iso', '~\n#', 'alpha', 1, { inherits: 'enter' })
 k('enter_1u', 'Ent', 'mod', 1, { inherits: 'enter' })
+k('enter_15', 'Enter', 'mod', 1.5, { inherits: 'enter' }) // Minivan
+k('caps_125', 'Caps', 'mod', 1.25, { inherits: 'caps' })
 
 // Shift row
 k('lshift', 'Shift', 'mod', 2.25)
 k('lshift_125', 'Shift', 'mod', 1.25, { inherits: 'lshift' })
 k('lshift_1u', 'Shift', 'mod', 1, { inherits: 'lshift' })
+k('lshift_175', 'Shift', 'mod', 1.75, { inherits: 'lshift' })
+k('lshift_2', 'Shift', 'mod', 2, { inherits: 'lshift' })
 k('bslash_iso', '|\n\\', 'alpha', 1, { inherits: 'lshift' })
 for (const c of 'zxcvbnm') k(c, c.toUpperCase(), 'alpha')
 k('b_alt', 'B', 'alpha', 1, { inherits: 'b' }) // second B on Alice
@@ -71,6 +76,7 @@ k('period', '>\n.', 'alpha')
 k('slash', '?\n/', 'alpha')
 k('rshift', 'Shift', 'mod', 2.75)
 k('rshift_175', 'Shift', 'mod', 1.75, { inherits: 'rshift' })
+k('rshift_1u', 'Shift', 'mod', 1, { inherits: 'rshift' })
 k('fn_r4', 'Fn', 'mod', 1, { inherits: 'rshift' })
 
 // Bottom row
@@ -89,6 +95,7 @@ k('ralt_15', 'Alt', 'mod', 1.5, { inherits: 'ralt' })
 k('rctrl_15', 'Ctrl', 'mod', 1.5, { inherits: 'rctrl' })
 k('lmeta_15', 'Super', 'mod', 1.5, { inherits: 'lmeta' })
 k('rmeta_15', 'Super', 'mod', 1.5, { inherits: 'rmeta' })
+k('rctrl_175', 'Ctrl', 'mod', 1.75, { inherits: 'rctrl' })
 k('lctrl_1u', 'Ctrl', 'mod', 1, { inherits: 'lctrl' })
 k('lmeta_1u', 'Super', 'mod', 1, { inherits: 'lmeta' })
 k('lalt_1u', 'Alt', 'mod', 1, { inherits: 'lalt' })
@@ -126,6 +133,7 @@ for (const n of [7, 8, 9, 4, 5, 6, 1, 2, 3]) k(`np${n}`, String(n), 'pad')
 k('np_add', '+', 'pad', 1, { h: 2 })
 k('np_enter', 'Ent', 'pad', 1, { h: 2 })
 k('np0', '0', 'pad', 2)
+k('np0_1u', '0', 'pad', 1, { inherits: 'np0' })
 k('np_dot', '.', 'pad')
 
 export const KEYS: Record<string, KeyDef> = Object.fromEntries(defs.map((d) => [d.id, d]))

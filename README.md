@@ -11,7 +11,7 @@ Generation runs through the local Claude Code CLI (`claude -p`) on your subscrip
 
 ## How it thinks
 
-- **One kit, layouts are subsets.** A proposal colors keycaps, not positions. Every layout (17 of them: TKL variants, full-size, 75, 65, 60 variants, HHKB, 40, ortho, Alice) just shows the caps it has, so an edit on one layout is an edit on all.
+- **One kit, layouts are subsets.** A proposal colors keycaps, not positions. Every layout (27 of them, in seven families: full-size and 1800s, TKL, 75, 65, 60, Alice and the 40s) just shows the caps it has, so an edit on one layout is an edit on all.
 - **Variant caps follow a counterpart.** A 7u spacebar follows the 6.25u one, a 1.75u shift follows the 2.75u one, and so on (`shared/keys.ts`, `inherits`). Painting a variant overrides it; erasing returns it to its counterpart.
 - **Add-on kits** swap the color of specific keys on top of the base kit (tears, blush, seeds) and toggle on and off.
 - **Legends** are set per color: legend color, or blank caps.
