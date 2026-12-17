@@ -4,15 +4,15 @@ import { KEY_LAYOUTS, LAYOUTS, LAYOUT_BY_ID } from '../shared/layouts.ts'
 import { kitState, layoutStats, moveKeys, paintKeys, resolveColorId, slide, uid, type KitState, type Proposal } from '../shared/model.ts'
 import { capForCode, paintableCode } from '../shared/physical.ts'
 import { encodeKit } from '../shared/share.ts'
-import { LEGEND_STYLES } from '../shared/legends.ts'
+import { LEGEND_STYLES, type LegendStyle } from '../shared/legends.ts'
 import { legendFontFaces } from './fonts.ts'
-import { MAKERS, MAKER_BY_ID, nearestStock, stockAround, type MakerId } from '../shared/stock.ts'
 import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
 import { Board3D, LIGHTINGS, type Shoot } from './Board3D.tsx'
 import { SURFACES } from './surfaces.ts'
 import { BarSlider, Confirm, Field, LayoutDial, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
+import { Lab, paintPart, partHex, toStock, type LabPart, type Trial } from './Lab.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
 
 type Tool = 'paint' | 'erase' | 'pick' | 'move' | 'type'
@@ -102,7 +102,10 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [instruction, setInstruction] = useState('')
   const [refineJob, setRefineJob] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
-  const [lit, setLit] = useState<string | null>(null) // the colour band under the pointer: the board shows only its caps
+  const [lit, setLit] = useState<string | null>(null) // the colour whose key count is under the pointer: the board shows only its caps
+  const [lab, setLab] = useState<LabPart | null>(null) // the Color Lab, and the part it is open on. A cap or a legend is the brush colour's
+  const [trial, setTrial] = useState<{ fn: Trial } | null>(null) // a change being tried on: drawn everywhere, saved nowhere
+  const [tried, setTried] = useState<Record<string, string[]>>({}) // each part's colours so far, the one it started from first
   const [naming, setNaming] = useState<string | null>(null) // the name being typed for a new version
   const [asking, setAsking] = useState<string | null>(null) // the version whose restore is waiting for an answer
   const [fresh, setFresh] = useState(false) // a refined design has just arrived: its caps fill in
@@ -125,6 +128,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const [miss, setMiss] = useState<string | null>(null) // a typed key the layout has no cap for
   const missTimer = useRef(0)
   const saveTimer = useRef(0)
+  const labOpen = useRef(false)
+  labOpen.current = !!lab
 
   const load = useCallback(async () => {
     try {
@@ -224,7 +229,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
       else if (k === 't') setTool('type')
       else if (k === 'm') setMirror((v) => !v)
       else if (k === 'l') setLegends((v) => !v)
-      else if (k === 'escape') setTarget('base')
+      else if (k === 'c') setLab((v) => (v ? null : 'cap'))
+      else if (k === 'escape') labOpen.current ? setLab(null) : setTarget('base')
       else if (k === 'arrowleft' || k === 'arrowright') {
         e.preventDefault()
         setLayoutId((id) => {
@@ -287,8 +293,22 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
   const [linked, setLinked] = useState(false) // the share link has just been copied
 
+  // the kit as it is drawn: the real one, or the real one wearing what the Lab is trying on
+  const shown = useMemo(() => {
+    if (!p || !trial) return p
+    const d = structuredClone({ ...p, snapshots: [] }) // its versions are not drawn, and can be large
+    trial.fn(d)
+    return d
+  }, [p, trial])
+  // a colour picked up any other way (a number key, the eyedropper) is the one the Lab turns to
+  useEffect(() => {
+    setTrial(null)
+    setLab((l) => (l === 'case' || l === 'backdrop' ? 'cap' : l))
+  }, [brush])
+  useEffect(() => setTrial(null), [lab])
+
   if (missing) return <main className="empty">This proposal no longer exists. <a href="#/">Back to the gallery</a></main>
-  if (!p) return <main className="empty">Loading…</main>
+  if (!p || !shown) return <main className="empty">Loading…</main>
 
   const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   const refining = !!refineJob
@@ -375,6 +395,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
     const cid = uid('c')
     apply('add-color', (d) => d.colors.push({ id: cid, name: `Color ${d.colors.length + 1}`, hex: '#8a8f98', legend: '#f4f2ec', showLegend: true }))
     setBrush(cid)
+    openLab('cap') // a new colour is grey until it is chosen
   }
   const removeColor = (cid: string) =>
     apply('rm-color', (d) => {
@@ -425,7 +446,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
   const hoverDef = hover ? KEYS[hover] : null
   const hoverKit = hover ? [...p.addons].reverse().find((a) => a.enabled && a.overrides[hover]) : undefined // the add-on whose cap is showing on that key
-  const backdrop = posterColor(p)
+  const backdrop = posterColor(shown)
   const usedInBase = new Set([p.base, ...Object.values(p.assign)])
   const layoutIndex = LAYOUTS.findIndex((l) => l.id === layout.id)
   const cycle = (by: number) => setLayoutId(LAYOUTS[(layoutIndex + by + LAYOUTS.length) % LAYOUTS.length].id)
@@ -433,7 +454,27 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const setColor = (cid: string, kind: string, fn: (c: Proposal['colors'][number]) => void, track = true) => apply(`${kind}-${cid}`, (d) => fn(d.colors.find((x) => x.id === cid)!), track)
   const pick = (cid: string) => {
     setBrush(cid)
+    setLab((l) => (l === 'case' || l === 'backdrop' ? 'cap' : l))
     if (tool === 'erase') setTool('paint')
+  }
+  // ---- the Color Lab ----
+  const brushColor = p.colors.find((c) => c.id === brush) ?? p.colors[0]
+  const triedKey = (part: LabPart) => (part === 'case' || part === 'backdrop' ? part : `${part}-${brushColor.id}`)
+  const openLab = (part: LabPart) => {
+    setLab(part)
+    if (part === 'legend') setLegends(true) // a legend cannot be judged while legends are hidden
+  }
+  const keep = (hex: string) => {
+    if (!lab) return
+    const key = triedKey(lab)
+    const was = partHex(p, lab, brushColor.id).toLowerCase()
+    setTried((t) => {
+      const [first, ...rest] = t[key] ?? [was]
+      const list = [...new Set([first, ...rest, was, hex.toLowerCase()])]
+      return { ...t, [key]: list.length > 14 ? [list[0], ...list.slice(-13)] : list }
+    })
+    setTrial(null)
+    if (hex.toLowerCase() !== was) apply(`lab-${key}`, (d) => paintPart(d, lab, brushColor.id, hex), lab !== 'backdrop')
   }
   const litHex = lit ? p.colors.find((c) => c.id === lit)?.hex : undefined
   const litKeys = Object.keys(p.addons.find((a) => a.id === litKit)?.overrides ?? {}) // pointing at an add-on shows which caps are in it
@@ -499,19 +540,6 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const flatOne = { label: `Flat, ${layout.name}`, kind: 'PNG', run: exportPng }
   const flatAll = { label: `Flat, all ${LAYOUTS.length} layouts`, kind: 'PNG', run: exportSheet }
   const exportsHere = view === '3d' ? [{ label: '3D shot, as framed', kind: 'PNG', run: export3d }] : view === 'all' ? [flatAll] : [flatOne]
-  // how the palette stands against a maker's stock colours: what is stock, and what would be a custom mix
-  const maker = p.maker === 'none' ? null : MAKER_BY_ID[p.maker ?? 'gmk'] ? (p.maker ?? 'gmk') as MakerId : 'gmk'
-  const usedIds = new Set([p.base, ...Object.values(p.assign), ...p.addons.flatMap((a) => Object.values(a.overrides))])
-  const plastics = maker ? [...new Set(p.colors.filter((c) => usedIds.has(c.id)).flatMap((c) => (c.showLegend ? [c.hex, c.legend] : [c.hex])).map((h) => h.toLowerCase()))] : []
-  const customs = maker ? plastics.filter((h) => nearestStock(h, maker).kind !== 'stock').length : 0
-  const snapAll = () =>
-    maker &&
-    apply('snap-stock', (d) => {
-      for (const c of d.colors) {
-        c.hex = nearestStock(c.hex, maker).hex
-        c.legend = nearestStock(c.legend, maker).hex
-      }
-    })
   const exportsElse = [...[flatOne, flatAll].filter((x) => !exportsHere.includes(x)), { label: 'Kit data', kind: 'JSON', run: exportJson }]
   const exportAs = (fn: () => void) => () => {
     if (menuRef.current) menuRef.current.open = false
@@ -520,60 +548,34 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
   return (
     <main className="editor">
-      <div className="ed-body">
+      <div className={`ed-body ${lab ? 'labbing' : ''}`}>
         <aside className={`rail left ${refining ? 'busy' : ''}`}>
           <div className="rail-scroll">
             <section>
               <h3>Colors <span className="dim"><Roll value={usedInBase.size} /> in the base kit</span></h3>
-              {maker && (
-                <p className="stock-sum" title={`Cap colours, and legend colours where legends are on, against ${MAKER_BY_ID[maker].name} stock. ${MAKER_BY_ID[maker].custom}`}>
-                  <span>
-                    {plastics.length} plastics: {customs ? <>{plastics.length - customs} {MAKER_BY_ID[maker].short} stock, <b>{customs} custom</b></> : <>all {MAKER_BY_ID[maker].short} stock</>}
-                  </span>
-                  {customs > 0 && <button className="pillbtn" title={`Move every cap and legend colour to its nearest ${MAKER_BY_ID[maker].name} stock colour (one undo)`} onClick={snapAll}>Stock version</button>}
-                </p>
-              )}
-              <div className="bands" onPointerLeave={() => setLit(null)}>
-                {p.colors.map((c, i) => {
+              <div className="bands">
+                {shown.colors.map((c, i) => {
                   const on = brush === c.id
                   return (
-                    <div key={c.id} className={`band ${on ? 'on' : ''}`} style={{ '--c': c.hex, '--i': inkOn(c.hex) } as React.CSSProperties} onClick={() => pick(c.id)} onPointerEnter={() => setLit(c.id)}>
-                      <div className="band-row">
-                        {i < 9 ? <kbd title={`Press ${i + 1} to paint with this color`}>{i + 1}</kbd> : <span className="kbd-gap" />}
-                        <input className="band-name" value={c.name} spellCheck={false} onChange={(e) => setColor(c.id, 'cname', (x) => (x.name = e.target.value), false)} />
-                        {p.base === c.id && <span className="flag">Base</span>}
-                        {maker && <StockTag hex={c.hex} maker={maker} />}
+                    <div key={c.id} className={`band ${on ? 'on' : ''}`} style={{ '--c': c.hex, '--i': inkOn(c.hex) } as React.CSSProperties} onClick={() => pick(c.id)}>
+                      {i < 9 ? <kbd title={`Press ${i + 1} to paint with this color`}>{i + 1}</kbd> : <span className="kbd-gap" />}
+                      <input className="band-name" value={c.name} spellCheck={false} onChange={(e) => setColor(c.id, 'cname', (x) => (x.name = e.target.value), false)} />
+                      {p.base === c.id && <span className="flag" title="Every key you have not painted takes this color">Base</span>}
+                      {on && (
                         <button
-                          className="legend-chip"
-                          style={{ color: c.showLegend ? c.legend : undefined }}
-                          title={c.showLegend ? 'Legends on. Click for blank caps' : 'Blank caps. Click to show legends'}
+                          className={`pillbtn ${lab === 'cap' || lab === 'legend' ? 'on' : ''}`}
+                          title="Change this color in the Color Lab (C)"
+                          aria-expanded={lab === 'cap' || lab === 'legend'}
                           onClick={(e) => {
                             e.stopPropagation()
-                            setColor(c.id, 'leg', (x) => (x.showLegend = !x.showLegend))
+                            lab === 'cap' || lab === 'legend' ? setLab(null) : openLab('cap')
                           }}
                         >
-                          {c.showLegend ? 'Aa' : '—'}
+                          Edit
                         </button>
-                        <span className="count" title={`Caps of this color on ${layout.name}`}><Roll value={stats?.perColor[c.id] ?? 0} /></span>
-                      </div>
-                      {on && (
-                        <div className="band-ctl" onClick={(e) => e.stopPropagation()}>
-                          <label className="dab" title="Cap color">
-                            <input type="color" value={c.hex} onChange={(e) => setColor(c.id, 'hex', (x) => (x.hex = e.target.value))} />
-                            Cap
-                          </label>
-                          <label className={`dab ${c.showLegend ? '' : 'off'}`} title="Legend color">
-                            <input type="color" value={c.legend} disabled={!c.showLegend} onChange={(e) => setColor(c.id, 'legc', (x) => (x.legend = e.target.value))} />
-                            Legend
-                          </label>
-                          <div className="band-acts">
-                            {p.base !== c.id && <button className="pillbtn" title="Every unassigned key takes the base color" onClick={() => apply('base', (d) => (d.base = c.id))}>Make base</button>}
-                            <button className="pillbtn icon-only" title="Remove this color" aria-label="Remove this color" disabled={p.colors.length < 2} onClick={() => removeColor(c.id)}><Icon name="trash" size={14} /></button>
-                          </div>
-                          {maker && <StockRow label="Cap" hex={c.hex} maker={maker} onPick={(h) => setColor(c.id, 'hex', (x) => (x.hex = h))} />}
-                          {maker && c.showLegend && <StockRow label="Legend" hex={c.legend} maker={maker} onPick={(h) => setColor(c.id, 'legc', (x) => (x.legend = h))} />}
-                        </div>
                       )}
+                      {/* pointing at the count asks where those keys are: the board shows only them */}
+                      <span className="count" title={`Keys of this color on ${layout.name}`} onPointerEnter={() => setLit(c.id)} onPointerLeave={() => setLit(null)}><Roll value={stats?.perColor[c.id] ?? 0} /></span>
                     </div>
                   )
                 })}
@@ -667,36 +669,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
           <section className="rail-foot">
             <h3>Stage</h3>
             <div className="dabs">
-              <label className="dab" title="Keyboard case color">
-                <input type="color" value={p.caseColor} onChange={(e) => apply('case', (d) => (d.caseColor = e.target.value))} />
-                Case
-              </label>
-              <label className="dab" title="Backdrop behind the board, also used for its gallery card">
-                <input type="color" value={backdrop} onChange={(e) => apply('backdrop', (d) => (d.backdrop = e.target.value), false)} />
-                Backdrop
-              </label>
-              <div className="spacer" />
-              {p.backdrop && <button className="pillbtn" title="Take the backdrop from the palette" onClick={() => apply('backdrop-auto', (d) => delete d.backdrop, false)}>Auto</button>}
-              <button className="pillbtn" title="A plain grey backdrop" onClick={() => apply('backdrop-n', (d) => (d.backdrop = '#dae0e7'), false)}>Neutral</button>
-            </div>
-            <div className="dabs">
-              <Pick
-                label="Legends"
-                title="How the legends are printed: GMK's Cherry style or SA's Gorton (open-source stand-ins for both fonts)"
-                value={p.legendStyle ?? 'plain'}
-                options={LEGEND_STYLES}
-                onPick={(id) => {
-                  apply('legend-style', (d) => (d.legendStyle = id))
-                  setLegends(true)
-                }}
-              />
-              <Pick
-                label="Plastic"
-                title="Whose stock colours the palette is measured against. Colours stay free: off-stock ones are marked custom"
-                value={p.maker ?? 'gmk'}
-                options={[...MAKERS.map((m) => ({ id: m.id as MakerId | 'none', name: m.name })), { id: 'none', name: 'Don’t compare' }]}
-                onPick={(id) => apply('maker', (d) => (d.maker = id), false)}
-              />
+              {([['case', 'Case', 'The keyboard’s case', shown.caseColor], ['backdrop', 'Backdrop', 'Behind the board, and on its gallery card', backdrop]] as const).map(([part, name, title, hex]) => (
+                <button key={part} className={`dab ${lab === part ? 'on' : ''}`} title={title} aria-expanded={lab === part} onClick={() => (lab === part ? setLab(null) : openLab(part))}>
+                  <i style={{ background: hex }} /> {name}
+                </button>
+              ))}
             </div>
             {/* the two below only show in the 3D view, so choosing one goes there */}
             <div className="dabs">
@@ -747,7 +724,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={p} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
@@ -756,14 +733,14 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                   {litHex && <style>{`.board-wrap.lit .key:not([data-c="${litHex.slice(1)}"]) { opacity: 0.22; }`}</style>}
                   {press && tool === 'type' && <style>{`.board-wrap .key[data-key="${press.id}"] { animation: kt-press${press.n % 2} .24s cubic-bezier(.3,.7,.4,1); }`}</style>}
                   {!litHex && litKeys.length > 0 && <style>{`.board-wrap.lit .key${litKeys.map((k) => `:not([data-key="${k}"])`).join('')} { opacity: 0.22; }`}</style>}
-                  <Board kit={p} layoutId={layout.id} legends={legends} onStroke={refining || tool === 'move' ? undefined : onStroke} picking={moving ? { keys: sel, onPick: pickKeys, onSlide } : undefined} onHover={setHover} />
+                  <Board kit={shown} layoutId={layout.id} legends={legends} onStroke={refining || tool === 'move' ? undefined : onStroke} picking={moving ? { keys: sel, onPick: pickKeys, onSlide } : undefined} onHover={setHover} />
                 </div>
               )}
               {mid === 'all' && (
                 <div className="all">
                   {LAYOUTS.map((l, i) => (
                     <button key={l.id} className={`all-cell ${l.id === layout.id ? 'on' : ''}`} style={{ '--w': (l.width + 0.84) / SHEET_REF } as React.CSSProperties} onClick={() => { setLayoutId(l.id); go('flat') }}>
-                      <Thumb kit={p} layoutId={l.id} legends={legends} />
+                      <Thumb kit={shown} layoutId={l.id} legends={legends} />
                       <span><b>{pad2(i + 1)}</b> {l.name}</span>
                     </button>
                   ))}
@@ -811,7 +788,17 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 ) : (
                   <span />
                 )}
-                <button className={`toggle ${legends ? 'on' : ''}`} data-tip="Legends · L" onClick={() => setLegends(!legends)}>Legends</button>
+                <Pick
+                  className="on-stage"
+                  label="Legends"
+                  title="Show the legends, and how they are printed: GMK's Cherry style or SA's Gorton (open-source stand-ins for both fonts). L shows and hides them"
+                  value={legends ? p.legendStyle ?? 'plain' : 'off'}
+                  options={[{ id: 'off', name: 'Off' }, ...LEGEND_STYLES] as { id: LegendStyle | 'off'; name: string }[]}
+                  onPick={(id) => {
+                    setLegends(id !== 'off')
+                    if (id !== 'off' && id !== (p.legendStyle ?? 'plain')) apply('legend-style', (d) => (d.legendStyle = id))
+                  }}
+                />
               </div>
               <p className="hint">
                 {view === '3d' ? (
@@ -856,7 +843,34 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
         </div>
 
         <aside className="rail right">
-          <div className="rail-scroll">
+          <div className="rail-scroll" key={lab ? 'lab' : 'story'}>
+            {lab ? (
+              <Lab
+                kit={p}
+                shown={shown}
+                part={lab}
+                color={brushColor}
+                tried={tried[triedKey(lab)] ?? []}
+                busy={refining}
+                onPart={openLab}
+                onTrial={(fn) => setTrial(fn && { fn })}
+                onKeep={keep}
+                onMaker={(m) => apply('maker', (d) => (d.maker = m), false)}
+                onLegend={(on) => {
+                  setColor(brushColor.id, 'leg', (x) => (x.showLegend = on))
+                  openLab(on ? 'legend' : 'cap')
+                }}
+                onSnap={(m) => {
+                  setTrial(null)
+                  apply('snap-stock', (d) => toStock(d, m))
+                }}
+                onBase={() => apply('base', (d) => (d.base = brushColor.id))}
+                onRemove={() => removeColor(brushColor.id)}
+                onBackdrop={(hex) => (hex ? keep(hex) : apply('backdrop-auto', (d) => delete d.backdrop, false))}
+                onClose={() => setLab(null)}
+              />
+            ) : (
+            <>
             <section>
               <h3>Concept <span className="dim">{origin}</span></h3>
               {p.source.image && <img className="src-img" src={p.source.image} alt="The picture this set was drawn from" />}
@@ -924,6 +938,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 </div>
               ))}
             </section>
+            </>
+            )}
           </div>
 
           <section className="rail-foot">
@@ -943,39 +959,5 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
         </aside>
       </div>
     </main>
-  )
-}
-
-/** A colour's nearest stock plastic: its code when it is one, "≈ code" when it is close, "custom" when it is neither. */
-function StockTag({ hex, maker }: { hex: string; maker: MakerId }) {
-  const m = nearestStock(hex, maker)
-  const name = MAKER_BY_ID[maker].name
-  const tip =
-    m.kind === 'stock' ? `${name} stock ${m.code}` : m.kind === 'near' ? `Close to ${name} ${m.code} (ΔE ${m.de.toFixed(1)}): stock could do` : `A custom mix. Nearest ${name} stock is ${m.code}, ΔE ${m.de.toFixed(1)} away`
-  return (
-    <span className={`stock-tag ${m.kind}`} title={tip}>
-      {m.kind === 'stock' ? m.code : m.kind === 'near' ? `≈${m.code}` : 'custom'}
-    </span>
-  )
-}
-
-/** The stock colours nearest one of a colour's plastics, to swap it for one. The colour itself stays free to be anything. */
-function StockRow({ label, hex, maker, onPick }: { label: string; hex: string; maker: MakerId; onPick: (hex: string) => void }) {
-  const near = stockAround(hex, maker, 7)
-  return (
-    <div className="stock-row">
-      <span>{label}</span>
-      {near.map((s) => (
-        <button
-          key={s.code}
-          className={`stock-dot ${s.de < 0.5 ? 'on' : ''}`}
-          style={{ '--s': s.hex, '--t': inkOn(s.hex) } as React.CSSProperties}
-          title={`${MAKER_BY_ID[maker].name} ${s.code} · ${s.hex} · ΔE ${s.de.toFixed(1)}`}
-          onClick={() => onPick(s.hex)}
-        >
-          {s.code}
-        </button>
-      ))}
-    </div>
   )
 }

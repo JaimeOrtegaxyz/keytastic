@@ -79,7 +79,21 @@ export function nearestStock(hex: string, maker: MakerId): Match {
   return m
 }
 
-/** The stock colours closest to `hex`, nearest first. */
-export function stockAround(hex: string, maker: MakerId, n = 6): (StockColor & { de: number })[] {
-  return MAKER_BY_ID[maker].colors.map((c) => ({ ...c, de: deltaE(hex, c.hex) })).sort((a, b) => a.de - b.de).slice(0, n)
+// The hue, in CIELAB degrees, each family of the chart ends at. Reds wrap past 360.
+const HUES = [45, 72, 100, 165, 225, 285, 330]
+const charts = new Map<MakerId, StockColor[][]>()
+/** A maker's whole stock as a chart: the neutrals, then one group per hue from red round to pink, each light to dark. */
+export function stockChart(maker: MakerId): StockColor[][] {
+  const hit = charts.get(maker)
+  if (hit) return hit
+  const groups: { c: StockColor; L: number }[][] = Array.from({ length: HUES.length + 1 }, () => [])
+  for (const c of MAKER_BY_ID[maker].colors) {
+    const [L, a, b] = lab(c.hex)
+    const h = (Math.atan2(b, a) / rad + 360) % 360
+    const hue = HUES.findIndex((end) => h < end)
+    groups[Math.hypot(a, b) < 7 ? 0 : 1 + (hue < 0 ? 0 : hue)].push({ c, L })
+  }
+  const out = groups.filter((g) => g.length).map((g) => g.sort((x, y) => y.L - x.L).map((x) => x.c))
+  charts.set(maker, out)
+  return out
 }

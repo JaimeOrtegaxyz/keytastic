@@ -316,7 +316,7 @@ export function Confirm({ label, question, onConfirm, icon = 'trash', size = 18,
 // ---------- a choice of one, folded away ----------
 
 /** A label and the current choice on one line; pressing it opens the others in a small menu above. */
-export function Pick<T extends string>({ label, value, options, onPick, title }: { label: string; value: T; options: { id: T; name: string }[]; onPick: (id: T) => void; title?: string }) {
+export function Pick<T extends string>({ label, value, options, onPick, title, className = '' }: { label?: string; value: T; options: { id: T; name: string }[]; onPick: (id: T) => void; title?: string; className?: string }) {
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const close = (e: Event) => {
@@ -331,9 +331,9 @@ export function Pick<T extends string>({ label, value, options, onPick, title }:
     }
   }, [])
   return (
-    <details className="pick" ref={ref}>
+    <details className={`pick ${className}`} ref={ref}>
       <summary title={title}>
-        <b>{label}</b>
+        {label && <b>{label}</b>}
         <span>{options.find((o) => o.id === value)?.name}</span>
         <Icon name="down" size={15} />
       </summary>

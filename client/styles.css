@@ -312,30 +312,28 @@ details[open] > summary[data-tip]::after { display: none; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-scroll > section, .rail-foot { flex: none; }
 
-/* palette: a stack of colour bands, the brush one opened. --c and --i (its ink) are set inline */
+/* palette: a stack of colour bands, the brush one a little taller. --c and --i (its ink) are set inline.
+   It says which colour is which and nothing else: what a colour is gets decided in the Lab */
 .bands { display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 22px; overflow: hidden; }
-.band { padding: 0 14px; background: var(--c); color: var(--i); cursor: pointer; }
-.band-row { display: flex; align-items: center; gap: 10px; min-width: 0; height: 46px; transition: height 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.band.on .band-row { height: 54px; }
-.band-row > :not(.band-name) { flex: none; }
+.band { display: flex; align-items: center; gap: 10px; min-width: 0; height: 46px; padding: 0 14px; background: var(--c); color: var(--i); cursor: pointer; transition: height 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.band.on { height: 56px; }
+.band > :not(.band-name) { flex: none; }
 .band kbd { min-width: 20px; height: 20px; border-radius: 6px; opacity: 0.75; transition: background 0.15s, color 0.15s; }
 .band.on kbd { background: var(--i); color: var(--c); opacity: 1; }
 .kbd-gap { width: 20px; }
 .band-name { flex: 1 1 0; width: 0; min-width: 0; border: 0; outline: 0; background: none; padding: 0; color: inherit; font-weight: 700; font-size: 16px; letter-spacing: -0.04em; text-overflow: ellipsis; cursor: pointer; }
 .band-name:focus { cursor: text; }
-.legend-chip { border: 0; background: none; padding: 0; width: 26px; font-weight: 700; font-size: 15px; letter-spacing: -0.04em; color: inherit; }
-.band .count { min-width: 20px; text-align: right; font-size: 13px; color: inherit; opacity: 0.72; }
-.band-ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-bottom: 15px; }
-.band-acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.band .pillbtn.on { background: var(--i); color: var(--c); }
+/* the count is a small target of its own, as tall as the band */
+.band .count { display: flex; align-items: center; justify-content: flex-end; align-self: stretch; min-width: 34px; margin-right: -14px; padding-right: 14px; font-size: 13px; color: inherit; opacity: 0.72; cursor: help; }
+.band .count:hover { opacity: 1; }
 .band.add { display: flex; align-items: center; gap: 12px; height: 46px; padding-left: 16px; border: 0; text-align: left; background: rgba(10, 12, 16, 0.07); color: var(--mid); font-weight: 700; letter-spacing: -0.02em; transition: color 0.15s; }
 .band.add:hover { color: var(--ink); }
-.dab { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.dab.off { opacity: 0.35; }
-.dab input[type='color'] { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; padding: 0; border: 2px solid currentColor; border-radius: 50%; background: none; cursor: pointer; overflow: hidden; flex: none; }
-.dab input[type='color']::-webkit-color-swatch-wrapper { padding: 0; }
-.dab input[type='color']::-webkit-color-swatch { border: 0; }
+.dab { display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px 3px 4px; margin-left: -4px; border: 0; border-radius: 99px; background: none; font-size: 12px; font-weight: 700; transition: background 0.15s; }
+.dab:hover { background: rgba(255, 255, 255, 0.5); }
+.dab.on { background: #fff; }
+.dab i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(10, 12, 16, 0.16); }
 .dabs { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
-.dabs .pillbtn + .pillbtn { margin-left: -4px; }
 /* a choice of one, folded away (Pick): the label and what is chosen on one line, the rest in a menu that opens above
    it, since these sit at the foot of the rail */
 .dabs + .dabs { margin-top: 12px; gap: 6px 18px; }
@@ -593,16 +591,87 @@ details[open] > summary[data-tip]::after { display: none; }
 @font-face { font-family: "Open Gorton"; font-weight: 400; font-display: swap; src: url(/fonts/OpenGorton-Regular.otf) format("opentype"); }
 @font-face { font-family: "Open Gorton"; font-weight: 700; font-display: swap; src: url(/fonts/OpenGorton-Bold.otf) format("opentype"); }
 
-/* stock plastics: how each colour stands against a maker's stock colours */
-.stock-sum { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -6px 0 10px; font-size: 12px; font-weight: 700; color: var(--grey); }
-.stock-sum b { color: var(--ink); }
-.stock-tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; padding: 3px 7px; border-radius: 99px; opacity: 0.8; white-space: nowrap; }
-.stock-tag.stock { background: color-mix(in srgb, currentColor 14%, transparent); }
-.stock-tag.near { box-shadow: inset 0 0 0 1.2px color-mix(in srgb, currentColor 45%, transparent); }
-.stock-tag.custom { font-style: italic; opacity: 0.65; }
-.stock-row { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 11.5px; font-weight: 700; }
-.stock-row > span { width: 46px; flex: none; opacity: 0.75; }
-.stock-dot { flex: 1 1 0; min-width: 0; height: 24px; border: 0; border-radius: 8px; padding: 0 2px; background: var(--s); color: transparent; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--i) 22%, transparent); transition: color 0.12s, transform 0.12s; }
-.stock-dot:hover { color: var(--t); transform: translateY(-1px); }
-.stock-dot.on { box-shadow: inset 0 0 0 2px var(--i); color: var(--t); }
+/* the Color Lab: the right rail while a colour is being decided. The board beside it neither moves nor dims */
+.lab { display: flex; flex-direction: column; gap: 14px; }
+.lab.busy { opacity: 0.5; pointer-events: none; }
+.lab h3 { margin: 0; }
+.lab h3 .x { align-self: center; margin: -3px -3px -3px 0; }
+@media (prefers-reduced-motion: no-preference) { .lab { animation: fade-in 0.2s ease-out backwards; } }
+.lab-what { display: flex; align-items: center; gap: 14px; }
+/* one cap, large: the sides, the face, and the letter printed on it */
+.big-cap { position: relative; flex: none; width: 112px; height: 112px; border-radius: 18px; background: linear-gradient(90deg, var(--edge), var(--lo) 18% 82%, var(--edge)); box-shadow: 0 10px 18px -8px rgba(10, 12, 16, 0.4); }
+.big-cap button { position: absolute; border: 0; background: none; padding: 0; }
+.big-cap .face { inset: 6px 14px 22px; border-radius: 13px; background: linear-gradient(var(--hi), var(--c) 60%); }
+.big-cap .letter { left: 20px; top: 9px; padding: 3px 6px; font-size: 38px; font-weight: 700; line-height: 1; border-radius: 8px; }
+.big-cap.cherry .letter, .big-cap.sa .letter { font-weight: 400; }
+.big-cap.sa .letter { left: 50%; top: 46px; transform: translate(-50%, -50%); }
+.big-cap .letter:hover { background: color-mix(in srgb, var(--i) 14%, transparent); }
+.big-swatch { flex: none; width: 112px; height: 76px; border-radius: 18px; box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.1); }
+.parts { flex: 1 1 0; min-width: 0; display: grid; gap: 4px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; min-height: 50px; padding: 7px 12px; border-radius: 14px; cursor: pointer; transition: background 0.15s; }
+.part:hover { background: rgba(255, 255, 255, 0.5); }
+.part.on { background: #fff; }
+.part.off { cursor: default; color: var(--grey); }
+.part b { font-size: 13px; letter-spacing: -0.02em; line-height: 1.1; }
+.part .hex { grid-row: 2; width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--mid); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: text; }
+.part .hex:focus { color: var(--ink); }
+.part .switch { grid-column: 2; grid-row: 1 / span 2; }
+.part-acts { display: flex; gap: 6px; }
+.lab-tabs { display: flex; }
+.lab-tabs button { flex: 1; }
+.lab .seg button.on { background: var(--ink); color: #fff; }
+
+.mixer { display: grid; gap: 10px; }
+.mix-field { position: relative; height: 176px; border-radius: 16px; background: linear-gradient(transparent, #000), linear-gradient(90deg, #fff, hsl(var(--hue) 100% 50%)); cursor: crosshair; touch-action: none; }
+.mix-field i { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); width: 24px; height: 24px; margin: -12px; border-radius: 50%; border: 3px solid #fff; background: var(--dot); box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.35); pointer-events: none; }
+.mix-row { display: flex; align-items: center; gap: 10px; }
+.mix-hue { position: relative; flex: 1; height: 22px; border-radius: 99px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: ew-resize; touch-action: none; }
+.mix-hue i { position: absolute; top: 50%; left: calc(11px + var(--x) * (100% - 22px)); width: 24px; height: 24px; margin: -12px; border-radius: 50%; border: 3px solid #fff; background: hsl(var(--hue) 100% 50%); box-shadow: 0 0 0 1px rgba(10, 12, 16, 0.35); pointer-events: none; }
+.mix-drop { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--mid); }
+.mix-drop:hover { background: #fff; color: var(--ink); }
+:is(.mix-field, .mix-hue):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.makers { display: flex; gap: 14px; }
+.makers button { border: 0; background: none; padding: 0; font-size: 13px; font-weight: 700; letter-spacing: -0.02em; color: var(--grey); }
+.makers button:hover, .makers button.on { color: var(--ink); }
+.rail .lab-near { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--mid); }
+.lab-near b { color: var(--ink); font-weight: 700; }
+.lab-near > * { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0; border: 0; background: none; font: inherit; color: inherit; white-space: nowrap; }
+.lab-near i { width: 18px; height: 18px; margin-right: 2px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.12); }
+.lab-near button:hover { color: var(--ink); }
+
+/* chips sit edge to edge (the gap between two is padding inside them), so a sweep is never over nothing */
+.swatches { display: grid; gap: 7px; }
+.swatches > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.swatches.codes > div { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.swatches button { position: relative; height: 28px; padding: 0; border: 0; background: none; color: var(--t); font-size: 10.5px; font-weight: 700; isolation: isolate; outline: 0; }
+.swatches.codes button { height: 36px; }
+.swatches button::before { content: ''; position: absolute; inset: 1.5px; z-index: -1; border-radius: 8px; background: var(--s); box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.1); transition: inset 0.12s; }
+.swatches button:is(:hover, :focus-visible)::before { inset: -1px; }
+.swatches button:is(:hover, :focus-visible) { z-index: 1; }
+.swatches button.on::before { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 4px var(--ink); inset: 4px; }
+.swatches button.near:not(.on)::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--t); }
+.lab-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: start; }
+.lab-row b { font-size: 12px; line-height: 28px; letter-spacing: -0.01em; }
+.lab-row .swatches > div { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.lab-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rail .lab-set p { margin: 0; font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--mid); }
+.lab-set .pillbtn { flex: none; }
+.lab-acts { display: flex; align-items: center; justify-content: space-between; min-height: 32px; font-size: 12px; font-weight: 700; color: var(--grey); }
+.lab-acts .pillbtn { color: var(--ink); }
+.confirm.lab-rm { height: 30px; min-width: 30px; padding: 0 6px; color: var(--mid); font-size: 12px; }
+.confirm.lab-rm.armed { padding: 0 12px 0 9px; color: #fff; }
+
+/* a Pick on the poster: it takes the poster's ink, and opens from its right edge */
+.pick.on-stage summary { height: 38px; padding: 0 12px 0 15px; border-radius: 99px; font-size: 13px; background: color-mix(in srgb, currentColor 10%, transparent); }
+.pick.on-stage summary :is(span, .icon) { color: inherit; opacity: 0.65; }
+.pick.on-stage:is([open], :hover) summary :is(span, .icon) { color: inherit; opacity: 1; }
+.pick.on-stage > div { left: auto; right: 0; color: var(--ink); }
+
+/* with the story under the poster, an open Lab still has to be beside the board: it takes a column of its own */
+@media (min-width: 1000px) and (max-width: 1439px) {
+  .ed-body.labbing { --rail: 280px; grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail); gap: 22px; }
+  .labbing .rail.right { grid-column: auto; display: flex; gap: 0; }
+  .labbing .rail.right .rail-scroll { display: flex; }
+}
 .settings .seg button.on { background: var(--ink); color: #fff; }
