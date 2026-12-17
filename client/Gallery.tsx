@@ -4,7 +4,7 @@ import { LAYOUTS } from '../shared/layouts.ts'
 import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
-import { Confirm, Flip, LayoutPicker, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
+import { Confirm, Flip, LayoutPicker, Pick, Roll, Seek, Stepper, useLayoutId } from './kit.tsx'
 import { Icon, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
 
 const IDEAS = ['a sleepy frog', 'a slice of pizza', 'a lighthouse at dusk', 'a cassette tape', 'a panda eating bamboo', 'a cut avocado', 'a ladybird', 'a sunset over water', 'a cup of ramen', 'a ghost', 'an owl at night', 'a kiwi cross-section']
@@ -174,13 +174,15 @@ const FILTERS = ['All', 'New', 'Starred', 'Daily', 'Mine'] as const
 type Filter = (typeof FILTERS)[number]
 const matches = (p: Proposal, f: Filter) => f === 'All' || (f === 'New' && !p.seen) || (f === 'Starred' && p.starred) || (f === 'Daily' && p.source.kind === 'daily') || (f === 'Mine' && p.source.kind !== 'daily')
 
-function dayLabel(iso: string): string {
+/** The stretch of time a proposal is filed under: single days while they are recent, then whole months. */
+function whenLabel(iso: string): string {
   const d = new Date(iso)
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((start(new Date()) - start(d)) / 86_400_000)
-  if (diff === 0) return 'Today'
+  if (diff <= 0) return 'Today'
   if (diff === 1) return 'Yesterday'
-  return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
+  if (diff <= 7) return 'Previous 7 days'
+  return d.toLocaleDateString([], { month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
 // ---- which cards are worth drawing ----
@@ -271,7 +273,7 @@ const CardFace = memo(function CardFace({ p, number, layoutId, onStar, onRemove 
       {/* point at a colour in the strip and the board shows only the caps of that colour */}
       {litColor && <style>{`.card[data-id="${p.id}"] .key:not([data-c="${litColor.hex.slice(1)}"]) { opacity: 0.16; }`}</style>}
       <div className="card-top">
-        <span className="num">{pad2(number)}</span>
+        <span className="num" title={new Date(p.createdAt).toLocaleDateString([], { dateStyle: 'long' })}>{pad2(number)}</span>
         {!p.seen && <span className="flag"><i className="dot" /> New</span>}
         {p.source.kind === 'daily' && <span className="flag">Daily</span>}
         {p.source.image && <span className="flag icon" title="Made from a picture"><Icon name="image" size={13} /></span>}
@@ -305,6 +307,45 @@ const CardFace = memo(function CardFace({ p, number, layoutId, onStar, onRemove 
     </>
   )
 })
+
+/** Which stretch of time is on screen, and a way straight to any other. */
+function Jump({ sections }: { sections: { label: string; items: Proposal[] }[] }) {
+  const [at, setAt] = useState(0)
+  const sig = sections.map((s) => `${s.label}${s.items.length}`).join()
+  const bar = () => document.querySelector('.layouts-wrap.pinned')?.getBoundingClientRect().bottom ?? 0
+  const heads = () => [...document.querySelectorAll<HTMLElement>('[data-when]')]
+  useEffect(() => {
+    let frame = 0
+    const look = () => {
+      frame = 0
+      const line = bar() + 80
+      setAt(Math.max(0, heads().filter((h) => h.getBoundingClientRect().top < line).length - 1))
+    }
+    const on = () => (frame ||= requestAnimationFrame(look))
+    look()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', on)
+    }
+  }, [sig])
+  if (sections.length < 2) return null
+  const now = sections[Math.min(at, sections.length - 1)].label
+  return (
+    <Pick
+      className="jump"
+      title="Jump to another time"
+      value={now}
+      options={sections.map((s) => ({ id: s.label, name: s.label, note: s.items.length }))}
+      onPick={(id) => {
+        const h = heads().find((x) => x.dataset.when === id)
+        // the bar is as tall once it is pinned as it is now, wherever it happens to be
+        const tall = document.querySelector('.layouts-wrap.pinned')?.getBoundingClientRect().height ?? 0
+        if (h) window.scrollTo(0, window.scrollY + h.getBoundingClientRect().top - tall - 24)
+      }}
+    />
+  )
+}
 
 export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void }) {
   const [filter, setFilter] = useState<Filter>('All')
@@ -357,7 +398,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
     for (const p of proposals) {
       if (!matches(p, filter)) continue
       if (needle && !`${p.name} ${p.concept} ${p.source.prompt ?? ''}`.toLowerCase().includes(needle)) continue
-      const label = dayLabel(p.createdAt)
+      const label = whenLabel(p.createdAt)
       if (out[out.length - 1]?.label === label) out[out.length - 1].items.push(p)
       else out.push({ label, items: [p] })
     }
@@ -401,7 +442,9 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
       </div>
 
       {/* one picker for every card: the whole gallery changes layout at once */}
-      <LayoutPicker layoutId={layoutId} onChange={setLayoutId} className="pinned" />
+      <LayoutPicker layoutId={layoutId} onChange={setLayoutId} className="pinned">
+        <Jump sections={days} />
+      </LayoutPicker>
 
       <Flip sig={sig}>
       <Pending jobs={jobs} layoutId={layoutId} />
@@ -410,7 +453,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
 
       {days.map((day) => (
         <section key={day.label}>
-          <h2 className="day" data-flip={`day:${day.label}`}>
+          <h2 className="day" data-flip={`day:${day.label}`} data-when={day.label}>
             {day.label} <span className="dim"><Roll value={day.items.length} /></span>
           </h2>
           <div className="grid">

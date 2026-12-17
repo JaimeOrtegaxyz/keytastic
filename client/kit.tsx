@@ -126,7 +126,7 @@ function Outline({ layout, unit = 2 }: { layout: Layout; unit?: number }) {
 }
 
 /** Which keyboard to look at: the families by shape and name, and beside them the versions of the one that is open. */
-export function LayoutPicker({ layoutId, onChange, className = '' }: { layoutId: string; onChange: (id: string) => void; className?: string }) {
+export function LayoutPicker({ layoutId, onChange, className = '', children }: { layoutId: string; onChange: (id: string) => void; className?: string; children?: ReactNode }) {
   const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   useEffect(() => void lastIn.set(layout.group, layout.id), [layout])
   const members = LAYOUTS.filter((l) => l.group === layout.group)
@@ -154,6 +154,7 @@ export function LayoutPicker({ layoutId, onChange, className = '' }: { layoutId:
             ))}
           </div>
         )}
+        {children}
       </div>
     </div>
   )
@@ -293,8 +294,8 @@ export function Confirm({ label, question, onConfirm, icon = 'trash', size = 18,
 
 // ---------- a choice of one, folded away ----------
 
-/** A label and the current choice on one line; pressing it opens the others in a small menu above. */
-export function Pick<T extends string>({ label, value, options, onPick, title, className = '' }: { label?: string; value: T; options: { id: T; name: string }[]; onPick: (id: T) => void; title?: string; className?: string }) {
+/** A label and the current choice on one line; pressing it opens the others in a small menu above (or below, for `jump`). */
+export function Pick<T extends string>({ label, value, options, onPick, title, className = '' }: { label?: string; value: T; options: { id: T; name: string; note?: ReactNode }[]; onPick: (id: T) => void; title?: string; className?: string }) {
   const ref = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const close = (e: Event) => {
@@ -328,7 +329,7 @@ export function Pick<T extends string>({ label, value, options, onPick, title, c
             }}
           >
             {o.name}
-            {o.id === value && <Icon name="check" size={15} />}
+            {o.note !== undefined ? <i>{o.note}</i> : o.id === value && <Icon name="check" size={15} />}
           </button>
         ))}
       </div>
