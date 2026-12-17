@@ -468,9 +468,13 @@ export class Flip extends Component<FlipProps> {
     const arrive = curve('--arrive')
     const spring = curve('--spring')
 
+    // a move nobody can see is not made: with a thousand cards, most of a change happens off the window
+    const top = root.getBoundingClientRect().top
+    const seen = (b: Box) => top + b.y + b.h > -200 && top + b.y < innerHeight + 200
+
     let left = 0
     for (const [key, b] of before) {
-      if (after.has(key)) continue
+      if (after.has(key) || !seen(b)) continue
       left++
       const ghost = b.el.cloneNode(true) as HTMLElement
       ghost.removeAttribute('data-flip')
@@ -484,6 +488,7 @@ export class Flip extends Component<FlipProps> {
     let n = 0
     for (const [key, a] of after) {
       const b = before.get(key)
+      if (!seen(a) && !(b && seen(b))) continue
       if (b) {
         const dx = b.x - a.x
         const dy = b.y - a.y

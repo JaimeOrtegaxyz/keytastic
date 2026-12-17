@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { LAYOUTS } from '../shared/layouts.ts'
 import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
 import { api, type Job } from './api.ts'
@@ -182,15 +183,91 @@ function dayLabel(iso: string): string {
   return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
-/** A proposal as a poster: its board on the layout the dial shows, its name, and a strip of what the kit is made of. */
-function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; number: number; layoutId: string; fresh: boolean; onStar: () => void; onRemove: () => void }) {
+// ---- which cards are worth drawing ----
+type Zone = 'far' | 'near' | 'seen' // out of reach, within a screen of the window, in it
+const watched = new Map<Element, (z: { near?: boolean; seen?: boolean }) => void>()
+const watch = (margin: string, key: 'near' | 'seen') =>
+  typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => es.forEach((e) => watched.get(e.target)?.({ [key]: e.isIntersecting })), { rootMargin: margin })
+const nearby = watch('100% 0px', 'near')
+const onScreen = watch('0px', 'seen')
+
+// Cards coming up are drawn one at a time, whenever the page has a moment: a whole row at once would catch the scroll
+const line: (() => void)[] = []
+let pumping = false
+const idle = (fn: (d?: IdleDeadline) => void) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 120 }) : setTimeout(fn, 16))
+function pump(d?: IdleDeadline) {
+  // drawn here and now, so the time it took counts against the moment there was
+  do flushSync(() => line.shift()?.())
+  while (line.length && (d?.timeRemaining() ?? 0) > 12)
+  pumping = line.length > 0
+  if (pumping) idle(pump)
+}
+function queue(fn: () => void) {
+  line.push(fn)
+  if (!pumping) idle(pump)
+  pumping = true
+}
+
+function useZone(): [React.RefObject<HTMLAnchorElement | null>, Zone] {
+  const ref = useRef<HTMLAnchorElement>(null)
+  const [zone, setZone] = useState<Zone>(nearby ? 'far' : 'seen')
+  useLayoutEffect(() => {
+    const el = ref.current!
+    if (!nearby || !onScreen) return
+    const r = el.getBoundingClientRect()
+    const at = { near: r.bottom > -innerHeight && r.top < 2 * innerHeight, seen: r.bottom > 0 && r.top < innerHeight }
+    const of = (): Zone => (at.seen ? 'seen' : at.near ? 'near' : 'far')
+    setZone(at.seen ? 'seen' : 'far') // what is in the window is there from the first frame; the rest follows
+    watched.set(el, (z) => {
+      Object.assign(at, z)
+      // one that is already drawn keeps its board; by its turn in the line a card may have gone by, so it looks again
+      if (at.seen) setZone('seen')
+      else if (at.near) queue(() => watched.has(el) && setZone(of()))
+      else setZone('far')
+    })
+    nearby.observe(el)
+    onScreen.observe(el)
+    return () => {
+      watched.delete(el)
+      nearby.unobserve(el)
+      onScreen.unobserve(el)
+    }
+  }, [])
+  return [ref, zone]
+}
+
+/**
+ * A proposal as a poster: its board on the layout being shown, its name, and a strip of what the kit is made of.
+ * Away from the window it is only its colour, its number and its name. A board is over a thousand shapes, so the page
+ * draws the few that can be seen, and takes as long with a thousand proposals as with twenty.
+ */
+const Card = memo(function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; number: number; layoutId: string; fresh: boolean; onStar: (p: Proposal) => void; onRemove: (p: Proposal) => void }) {
+  const [ref, zone] = useZone()
+  const later = useDeferredValue(layoutId)
+  const bg = posterColor(p)
+  return (
+    <a ref={ref} className={`card ${fresh ? 'fresh' : ''}`} data-id={p.id} data-flip={p.id} href={`#/p/${p.id}`} style={{ '--bg': bg, '--on': inkOn(bg) } as React.CSSProperties}>
+      {zone === 'far' ? (
+        <>
+          <div className="card-top"><span className="num">{pad2(number)}</span></div>
+          <div className="card-art" />
+          <div className="card-foot"><b>{p.name}</b><p /><div className="strip-row" /></div>
+        </>
+      ) : (
+        // a change of layout redraws what is on screen at once, and what is just outside it when there is a moment
+        <CardFace p={p} number={number} layoutId={zone === 'seen' ? layoutId : later} onStar={onStar} onRemove={onRemove} />
+      )}
+    </a>
+  )
+})
+
+const CardFace = memo(function CardFace({ p, number, layoutId, onStar, onRemove }: { p: Proposal; number: number; layoutId: string; onStar: (p: Proposal) => void; onRemove: (p: Proposal) => void }) {
   const [lit, setLit] = useState<string | null>(null) // the colour the pointer is on, in the strip
   const stats = useMemo(() => layoutStats(p, layoutId), [p, layoutId])
   const used = p.colors.filter((c) => stats.perColor[c.id])
-  const bg = posterColor(p)
   const litColor = used.find((c) => c.id === lit)
   return (
-    <a className={`card ${fresh ? 'fresh' : ''}`} data-id={p.id} data-flip={p.id} href={`#/p/${p.id}`} style={{ '--bg': bg, '--on': inkOn(bg) } as React.CSSProperties}>
+    <>
       {/* point at a colour in the strip and the board shows only the caps of that colour */}
       {litColor && <style>{`.card[data-id="${p.id}"] .key:not([data-c="${litColor.hex.slice(1)}"]) { opacity: 0.16; }`}</style>}
       <div className="card-top">
@@ -200,8 +277,8 @@ function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; n
         {p.source.image && <span className="flag icon" title="Made from a picture"><Icon name="image" size={13} /></span>}
       </div>
       <div className="card-acts">
-        <Confirm className="card-act" label="Delete" question="Delete?" size={16} tip={false} onConfirm={onRemove} />
-        <button className={`card-act ${p.starred ? 'keep' : ''}`} title={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={(e) => { e.preventDefault(); onStar() }}><Icon name="star" size={17} fill={p.starred} /></button>
+        <Confirm className="card-act" label="Delete" question="Delete?" size={16} tip={false} onConfirm={() => onRemove(p)} />
+        <button className={`card-act ${p.starred ? 'keep' : ''}`} title={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={(e) => { e.preventDefault(); onStar(p) }}><Icon name="star" size={17} fill={p.starred} /></button>
       </div>
       <div className="card-art">
         <Thumb kit={p} layoutId={layoutId} />
@@ -225,9 +302,9 @@ function Card({ p, number, layoutId, fresh, onStar, onRemove }: { p: Proposal; n
           </div>
         </div>
       </div>
-    </a>
+    </>
   )
-}
+})
 
 export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void }) {
   const [filter, setFilter] = useState<Filter>('All')
@@ -273,6 +350,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
   }, [proposals, loaded])
   useEffect(() => () => clearTimeout(freshTimer.current), [])
 
+  const counts = useMemo(() => FILTERS.map((f) => proposals.filter((p) => matches(p, f)).length), [proposals])
   const days = useMemo(() => {
     const needle = q.trim().toLowerCase()
     const out: { label: string; items: Proposal[] }[] = []
@@ -289,16 +367,16 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
   // everything that decides which cards are on the page and in what order; when it changes, the grid moves as one
   const sig = [...jobs.filter((j) => j.kind !== 'refine').map((j) => `${j.id}:${j.status}:${j.expect ?? ''}`), ...days.map((d) => `${d.label}=${d.items.map((p) => p.id).join(',')}`)].join('|')
 
-  const star = async (p: Proposal) => {
+  const star = useCallback(async (p: Proposal) => {
     const full = await api.get(p.id)
     full.starred = !full.starred
     await api.save(full)
     reload()
-  }
-  const remove = async (p: Proposal) => {
+  }, [reload])
+  const remove = useCallback(async (p: Proposal) => {
     await api.remove(p.id)
     reload()
-  }
+  }, [reload])
   const blank = async () => {
     const p = await api.create({})
     location.hash = `#/p/${p.id}`
@@ -310,10 +388,10 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
 
       <div className="filters">
         <div className="tabs">
-          {FILTERS.map((f) => (
+          {FILTERS.map((f, i) => (
             <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
               {f}
-              <sup><Roll value={proposals.filter((p) => matches(p, f)).length} /></sup>
+              <sup><Roll value={counts[i]} /></sup>
             </button>
           ))}
         </div>
@@ -337,7 +415,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
           </h2>
           <div className="grid">
             {day.items.map((p) => (
-              <Card key={p.id} p={p} number={numbers.get(p.id) ?? 0} layoutId={layoutId} fresh={fresh.includes(p.id)} onStar={() => star(p)} onRemove={() => remove(p)} />
+              <Card key={p.id} p={p} number={numbers.get(p.id) ?? 0} layoutId={layoutId} fresh={fresh.includes(p.id)} onStar={star} onRemove={remove} />
             ))}
           </div>
         </section>

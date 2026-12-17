@@ -23,7 +23,12 @@ export function App() {
   const [loaded, setLoaded] = useState(false)
   const running = useRef(0)
 
-  const reload = useCallback(() => api.list().then(setProposals).catch(() => {}).finally(() => setLoaded(true)), [])
+  // a proposal that has not changed keeps its object, so a reload redraws only the cards that did
+  const reload = useCallback(() => api.list().then((got) => setProposals((was) => {
+    const old = new Map(was.map((p) => [p.id, p]))
+    const next = got.map((p) => (old.get(p.id)?.updatedAt === p.updatedAt ? old.get(p.id)! : p))
+    return next.length === was.length && next.every((p, i) => p === was[i]) ? was : next
+  })).catch(() => {}).finally(() => setLoaded(true)), [])
 
   useEffect(() => {
     const on = () => setRoute(parseHash())
