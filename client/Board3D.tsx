@@ -292,8 +292,9 @@ function environment(renderer: THREE.WebGLRenderer, rig: Rig): THREE.Texture {
 
 const texCache = new Map<string, THREE.Texture>()
 
-function legendTexture(label: string, color: string, tw: number, td: number, keyId: string, style: LegendStyle): THREE.Texture {
-  const key = style === 'plain' ? `${label}|${color}|${tw.toFixed(2)}|${td.toFixed(2)}` : `${style}|${keyId}|${color}|${tw.toFixed(2)}|${td.toFixed(2)}`
+/** A legend in white: its material tints it, so a legend can change colour without being drawn again. */
+function legendTexture(label: string, tw: number, td: number, keyId: string, style: LegendStyle): THREE.Texture {
+  const key = style === 'plain' ? `${label}|${tw.toFixed(2)}|${td.toFixed(2)}` : `${style}|${keyId}|${tw.toFixed(2)}|${td.toFixed(2)}`
   const hit = texCache.get(key)
   if (hit) return hit
   const PX = 220
@@ -301,7 +302,7 @@ function legendTexture(label: string, color: string, tw: number, td: number, key
   c.width = Math.round(tw * PX)
   c.height = Math.round(td * PX)
   const ctx = c.getContext('2d')!
-  ctx.fillStyle = color
+  ctx.fillStyle = '#fff'
   ctx.textBaseline = 'alphabetic'
   const font = (size: number, weight: number) => (ctx.font = `${weight} ${Math.round(size * PX)}px "Helvetica Neue", Helvetica, Arial, sans-serif`)
   const x = 0.07 * PX
@@ -337,14 +338,14 @@ function legendTexture(label: string, color: string, tw: number, td: number, key
   return t
 }
 
-function legendMesh(label: string, color: string, top: Top, keyId: string, style: LegendStyle): THREE.Mesh {
+function legendMesh(label: string, top: Top, keyId: string, style: LegendStyle): THREE.Mesh {
   const g = new THREE.PlaneGeometry(top.tw, top.td, 8, 2)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
   for (let i = 0; i < pos.count; i++) pos.setY(i, top.y(pos.getX(i), pos.getZ(i)) + 0.004)
   g.translate(0, 0, -TOP_BACK)
   g.computeVertexNormals()
-  const m = new THREE.MeshStandardMaterial({ map: legendTexture(label, color, top.tw, top.td, keyId, style), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+  const m = new THREE.MeshStandardMaterial({ map: legendTexture(label, top.tw, top.td, keyId, style), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
   return new THREE.Mesh(g, m)
 }
 
@@ -352,17 +353,24 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   const style = kit.legendStyle ?? 'plain'
   const group = new THREE.Group()
+  // materials belong to a colour of the kit, not to a hex: changing what the colour is only repaints them (recolour)
   const mats = new Map<string, THREE.MeshStandardMaterial>()
-  const mat = (hex: string) => {
-    let m = mats.get(hex)
-    if (!m) mats.set(hex, (m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.62, roughnessMap: grainTexture(), bumpMap: grainTexture(), bumpScale: 0.0012, metalness: 0, vertexColors: true })))
+  const mat = (id: string) => {
+    let m = mats.get(id)
+    if (!m) mats.set(id, (m = new THREE.MeshStandardMaterial({ roughness: 0.62, roughnessMap: grainTexture(), bumpMap: grainTexture(), bumpScale: 0.0012, metalness: 0, vertexColors: true })))
     return m
   }
   const bars = new Map<string, THREE.MeshStandardMaterial>()
-  const barMat = (hex: string) => {
-    let m = bars.get(hex)
-    if (!m) bars.set(hex, (m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.62, metalness: 0 })))
+  const barMat = (id: string) => {
+    let m = bars.get(id)
+    if (!m) bars.set(id, (m = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 })))
     return m
+  }
+  const printed: [string, THREE.MeshStandardMaterial][] = [] // every legend, with the colour it belongs to
+  const legendOn = (id: string, label: string, top: Top, keyId: string) => {
+    const lm = legendMesh(label, top, keyId, style)
+    printed.push([id, lm.material as THREE.MeshStandardMaterial])
+    return lm
   }
   for (const key of layout.keys) {
     const def = KEYS[key.id]
@@ -372,23 +380,23 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
     holder.position.set(cx, CAP_Y, cz)
     holder.rotation.y = (-key.r * Math.PI) / 180
     const space = def.kind === 'space'
-    const mesh = new THREE.Mesh(def.shape === 'iso' ? isoGeometry() : capGeometry(key.w, key.h, key.p, space), mat(c.hex))
+    const mesh = new THREE.Mesh(def.shape === 'iso' ? isoGeometry() : capGeometry(key.w, key.h, key.p, space), mat(c.id))
     mesh.castShadow = true
     mesh.receiveShadow = true
     holder.add(mesh)
     if (legends && c.showLegend && def.label) {
       if (def.shape === 'iso') {
         const flat: Top = { tw: 1.1, td: 0.7, y: () => HEIGHT[2], normal: () => [0, 1, 0] }
-        const lm = legendMesh(def.label, c.legend, flat, key.id, style)
+        const lm = legendOn(c.id, def.label, flat, key.id)
         lm.position.set(0.05, 0, -0.5)
         holder.add(lm)
-      } else holder.add(legendMesh(def.label, c.legend, topOf(key.w, key.h, key.p, space), key.id, style))
+      } else holder.add(legendOn(c.id, def.label, topOf(key.w, key.h, key.p, space), key.id))
     }
     if (HOMING.has(key.id)) {
       // homing bar: a rounded ridge half sunk into the top face, toward the front
       const top = topOf(key.w, key.h, key.p, space)
       const z = top.td / 2 - 0.1 // on the top face's own axis, which sits TOP_BACK behind the cap's centre
-      const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.16, 6, 12), barMat(c.hex))
+      const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.16, 6, 12), barMat(c.id))
       bar.rotation.z = Math.PI / 2
       bar.position.set(0, top.y(0, z) + 0.004, z - TOP_BACK)
       bar.castShadow = true
@@ -398,11 +406,10 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   }
   // case: a wedge-shaped body that sits flat on the floor, with the keys in a well on its tilted top
   const W = layout.width, D = layout.height
-  const caseColor = kit.caseColor || '#d9d5cc'
   const py = FLOOR_Y - (CASE_TOP - CASE_FRONT) * Math.cos(TYPING_ANGLE) + (D + CASE_M) * Math.sin(TYPING_ANGLE)
   // local height at which the tilted body meets the level floor
   const bottomAt = (z: number) => (FLOOR_Y + 0.003 - py + z * Math.sin(TYPING_ANGLE)) / Math.cos(TYPING_ANGLE)
-  const caseMat = new THREE.MeshStandardMaterial({ color: caseColor, roughness: 0.36, metalness: 0.45 })
+  const caseMat = new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0.45 })
   for (const g of caseGeometries(W, D, bottomAt, layout.keys)) {
     const mesh = new THREE.Mesh(g, caseMat)
     mesh.castShadow = true
@@ -411,7 +418,8 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   }
   group.add(...portParts(W))
   // plate: closes the well just under the caps, so nothing shows through between or beneath them
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02), new THREE.MeshStandardMaterial({ color: shade(caseColor, -0.86), roughness: 0.75 }))
+  const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75 })
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02), plateMat)
   plate.position.set(W / 2, PLATE_TOP - 0.1, D / 2)
   plate.receiveShadow = true
   group.add(plate)
@@ -426,6 +434,19 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   group.rotation.x = TYPING_ANGLE
   group.position.y = py
   group.userData.size = [W, D]
+  const recolour = (k: KitState) => {
+    for (const c of k.colors) {
+      mats.get(c.id)?.color.set(c.hex)
+      bars.get(c.id)?.color.set(c.hex)
+    }
+    const ink = new Map(k.colors.map((c) => [c.id, c.legend]))
+    for (const [id, m] of printed) m.color.set(ink.get(id) ?? '#ffffff')
+    const body = k.caseColor || '#d9d5cc'
+    caseMat.color.set(body)
+    plateMat.color.set(shade(body, -0.86))
+  }
+  recolour(kit)
+  group.userData.recolour = recolour
   return group
 }
 
@@ -767,8 +788,10 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
   const ready = useRef(onReady)
   ready.current = onReady
   const host = useRef<HTMLDivElement>(null)
-  // rebuild only when the kit itself changes, not on name edits or autosaves
-  const sig = JSON.stringify([kit.colors, kit.base, kit.assign, kit.addons, kit.caseColor, kit.legendStyle])
+  // rebuild only when a key changes colour slot or its legend comes or goes, not on name edits or autosaves. What the
+  // colours are is apart: they are repainted in place, so trying one on is instant
+  const sig = JSON.stringify([kit.colors.map((c) => [c.id, c.showLegend]), kit.base, kit.assign, kit.addons.map((a) => [a.enabled, a.overrides]), kit.legendStyle])
+  const hues = JSON.stringify([kit.colors.map((c) => [c.id, c.hex, c.legend]), kit.caseColor])
   // a legend font that is still loading would leave the canvas legends in the fallback: the board is built again once it is in
   const [fonts, setFonts] = useState(0)
   useEffect(() => {
@@ -1016,6 +1039,14 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.stale = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends, fonts])
+
+  useEffect(() => {
+    const c = ctx.current
+    if (!c?.board) return
+    c.board.userData.recolour(kit)
+    c.stale = true
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hues])
 
   // the lighting: its environment map (baked or fetched on first use, then kept), and the key light that goes with it
   useEffect(() => {
