@@ -94,43 +94,62 @@ export function capGeometry(w: number, h: number, p: 1 | 2 | 3 | 4, space: boole
   const top = topOf(w, h, p, space)
   const EX = Math.max(0, Math.ceil((top.tw - 2 * TOP_R) / Math.max(0.1, top.tw / 12)) - 1)
   const M = 4 * (N + 1) + 2 * EX
-  const perim = 2 * (bw + bd)
   const pos: number[] = []
   const uv: number[] = []
   const col: number[] = []
   const idx: number[] = []
-  const rings: number[] = [] // start index of each ring
-  const addRing = (wid: number, dep: number, rad: number, zoff: number, yOf: (x: number, z: number) => number, shade: number, onTop: boolean) => {
+  const rings: number[] = [] // start index of each ring. Every ring repeats its first point at its end, so the grain can wrap round without a seam
+  // The walls, from the plate up to the top's edge; vertex colour darkens them toward the plate, standing in for
+  // occlusion between neighbours. The grain runs round them by distance along the ring and up them by distance along the
+  // wall, so it keeps its size on the corners and the long edges alike
+  const walls = [0, 0.3, 0.62, 0.9, 1].map((t) => {
+    const zoff = -TOP_BACK * t
+    const pts = ring(bw + (top.tw - bw) * t, bd + (top.td - bd) * t, 0.05 + (TOP_R - 0.05) * t, N, EX).map(([x, z]) => [x, t * top.y(x, z), z + zoff] as const) // y on the top's own axis, as everywhere
+    return { pts, shade: 0.5 + 0.5 * t ** 0.75 }
+  })
+  const d3 = (p: readonly number[], q: readonly number[]) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+  const round = walls.map(({ pts }) => {
+    const s = [0]
+    for (let j = 1; j <= M; j++) s.push(s[j - 1] + d3(pts[j - 1], pts[j % M]))
+    return s
+  })
+  const u = round[0].map((_, j) => round.reduce((sum, s) => sum + s[j], 0) / round.length) // the same for every ring: no shear
+  let up = new Array(M + 1).fill(0)
+  walls.forEach(({ pts, shade }, r) => {
+    if (r) up = up.map((v, j) => v + d3(walls[r - 1].pts[j % M], pts[j % M]))
     rings.push(pos.length / 3)
-    ring(wid, dep, rad, N, EX).forEach(([x, z], j) => {
-      const y = yOf(x, z)
-      pos.push(x, y, z + zoff)
+    for (let j = 0; j <= M; j++) {
+      pos.push(...pts[j % M])
       col.push(shade, shade, shade)
-      if (onTop) uv.push(x * UVS, z * UVS)
-      else uv.push((j / M) * perim * UVS, y * UVS)
-    })
+      uv.push(u[j] * UVS, up[j] * UVS)
+    }
+  })
+  // the top, from the same edge (again: the grain lies flat on it, from above) inward by even insets so wide keys get an
+  // even bevel
+  const flatRing = (wid: number, dep: number, rad: number, z0?: number) => {
+    rings.push(pos.length / 3)
+    const pts = ring(wid, dep, rad, N, EX)
+    for (let j = 0; j <= M; j++) {
+      const [x, z] = pts[j % M]
+      const zl = z0 ?? z // on the top's own axis
+      pos.push(x, top.y(x, zl), zl - TOP_BACK)
+      col.push(1, 1, 1)
+      uv.push(x * UVS, zl * UVS)
+    }
   }
-  // side walls; vertex colour darkens them toward the plate, standing in for occlusion between neighbours
-  for (const t of [0, 0.3, 0.62, 0.9]) {
-    addRing(bw + (top.tw - bw) * t, bd + (top.td - bd) * t, 0.05 + (TOP_R - 0.05) * t, -TOP_BACK * t, (x, z) => t * top.y(x, z), 0.5 + 0.5 * t ** 0.75, false)
-  }
-  // top edge, then inward by even insets so wide keys get an even bevel
-  addRing(top.tw, top.td, TOP_R, -TOP_BACK, top.y, 1, true)
+  const edgeAgain = rings.length
+  flatRing(top.tw, top.td, TOP_R)
   const firstTop = pos.length / 3
   const m = Math.min(top.tw, top.td) / 2
-  for (const f of [0.09, 0.32, 0.62, 0.9]) addRing(top.tw - 2 * f * m, top.td - 2 * f * m, TOP_R - f * m, -TOP_BACK, top.y, 1, true)
+  for (const f of [0.09, 0.32, 0.62, 0.9]) flatRing(top.tw - 2 * f * m, top.td - 2 * f * m, TOP_R - f * m)
   // close along a spine, not to a point: every edge then runs front-to-back, where the dish is flat
-  rings.push(pos.length / 3)
-  for (const [x] of ring(top.tw - 1.8 * m, top.td - 1.8 * m, TOP_R - 0.9 * m, N, EX)) {
-    pos.push(x, top.y(x, 0), -TOP_BACK)
-    col.push(1, 1, 1)
-    uv.push(x * UVS, 0)
-  }
+  flatRing(top.tw - 1.8 * m, top.td - 1.8 * m, TOP_R - 0.9 * m, 0)
   for (let r = 0; r < rings.length - 1; r++) {
+    if (r + 1 === edgeAgain) continue // the top's edge twice over: nothing between
     const a0 = rings[r]
     const b0 = rings[r + 1]
     for (let j = 0; j < M; j++) {
-      const a = a0 + j, b = a0 + ((j + 1) % M), c = b0 + ((j + 1) % M), d = b0 + j
+      const a = a0 + j, b = a0 + j + 1, c = b0 + j + 1, d = b0 + j
       idx.push(a, d, b, b, d, c)
     }
   }
@@ -140,7 +159,24 @@ export function capGeometry(w: number, h: number, p: 1 | 2 | 3 | 4, space: boole
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   g.setIndex(idx)
-  g.computeVertexNormals()
+  // normals by position, not by vertex: a point that is there twice (where the grain wraps, and the top's edge) shades
+  // as one, from every face around it
+  const at = (i: number) => `${pos[i * 3].toFixed(5)},${pos[i * 3 + 1].toFixed(5)},${pos[i * 3 + 2].toFixed(5)}`
+  const sums = new Map<string, THREE.Vector3>()
+  const v = [0, 1, 2].map(() => new THREE.Vector3())
+  for (let i = 0; i < idx.length; i += 3) {
+    v.forEach((p, k) => p.fromArray(pos, idx[i + k] * 3))
+    const n = v[2].clone().sub(v[1]).cross(v[0].clone().sub(v[1])) // as three.js does: its length weighs it by area
+    for (let k = 0; k < 3; k++) {
+      const key = at(idx[i + k])
+      const sum = sums.get(key)
+      if (sum) sum.add(n)
+      else sums.set(key, n.clone())
+    }
+  }
+  const normals = new Float32Array(pos.length)
+  for (let i = 0; i < end; i++) sums.get(at(i))?.clone().normalize().toArray(normals, i * 3)
+  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   const nrm = g.attributes.normal
   for (let i = firstTop; i < end; i++) {
     const [nx, ny, nz] = top.normal(pos[i * 3])
