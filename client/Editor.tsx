@@ -10,7 +10,6 @@ import { renderSVG, renderSheet, svgSize } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Board, Thumb } from './Board.tsx'
 import { Board3D, LIGHTINGS, type Shoot } from './Board3D.tsx'
-import { SURFACES } from './surfaces.ts'
 import { BarSlider, Confirm, Field, LayoutPicker, Pick, Roll, useLayoutId, useProximity } from './kit.tsx'
 import { Lab, paintPart, partHex, toStock, type LabPart, type Trial } from './Lab.tsx'
 import { Icon, inkOn, pad2, posterColor } from './ui.tsx'
@@ -447,7 +446,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
   const hoverDef = hover ? KEYS[hover] : null
   const hoverKit = hover ? [...p.addons].reverse().find((a) => a.enabled && a.overrides[hover]) : undefined // the add-on whose cap is showing on that key
   // The automatic Area sweep belongs only to 3D. Explicit colours still carry across views.
-  const areaPaper = !shown.backdrop && !p.surface && (p.lighting ?? 'area') === 'area'
+  const areaPaper = !shown.backdrop && (p.lighting ?? 'area') === 'area'
   const backdrop = posterColor(shown)
   const backdrop3d = areaPaper ? '#78787d' : backdrop
   const stageColor = view === '3d' ? backdrop3d : backdrop
@@ -679,9 +678,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 </button>
               ))}
             </div>
-            {/* the two below only show in the 3D view, so choosing one goes there */}
+            {/* the lighting only shows in the 3D view, so choosing one goes there */}
             <div className="dabs">
-              <Pick label="Surface" title="What the board stands on in the 3D view, if anything" value={p.surface ?? 'plain'} options={[{ id: 'plain', name: 'None' }, ...SURFACES]} onPick={(id) => scene((d) => (id === 'plain' ? delete d.surface : (d.surface = id)))} />
               <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'area'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
             </div>
           </section>
@@ -728,7 +726,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop3d} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'area'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop3d} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'area'} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
