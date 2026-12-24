@@ -7,6 +7,10 @@ import { KEYS } from './keys.ts'
 //   sa:     Signature Plastics' SA legends in Gorton Modified. Everything centred, modifiers as small bold capitals.
 //           Open Gorton (MIT, dakotafelder) stands in for Gorton, which has no digital original.
 // Neither maker publishes legend sizes: the proportions below are measured off renders, to within a few percent.
+// Cherry's margins come from GMK's own render of a base kit (Olivia, as kept at matrixzj.github.io), from the edge of
+// the top face to the ink, as shares of a 1u face: letters 0.135 to 0.145 in from the left and 0.10 down; a stacked
+// pair 0.10 in, its upper sign 0.19 down and its lower one ending 0.11 above the front edge; a word 0.085 in on a 1u
+// cap and 0.16 to 0.18 in on a wider one (Caps Lock alone 0.10).
 // Both fonts are ASCII only, so arrows fall back to Helvetica.
 
 export type LegendStyle = 'plain' | 'cherry' | 'sa'
@@ -53,24 +57,27 @@ export function legendLines(keyId: string, style: Exclude<LegendStyle, 'plain'>,
   if (style === 'cherry') {
     const cap = 0.3 * fh
     const size = cap / CAP
-    const mx = 0.08 * ONE_U_FACE
-    const top = 0.1 * fh
+    // each is where the text starts: the ink begins about 0.01 of a face further in
+    const mx = 0.125 * ONE_U_FACE // letters
+    const top = 0.11 * fh // our face is a little shallower than GMK's: the same distance in millimetres
     const room = fw - 2 * mx
     if (arrow) return [{ text: lines[0], x: fw / 2, y: fh / 2 + cap / 2, size, weight: 400, anchor: 'middle', family }]
     if (lines.length === 2) {
-      const s = size * 0.78
+      const s = size * 0.73
       const c = s * CAP
+      const px = 0.095 * ONE_U_FACE
       return [
-        { text: lines[0], x: mx, y: top + c, size: s, weight: 400, anchor: 'start', family },
-        { text: lines[1], x: mx, y: 0.5 * fh + c, size: s, weight: 400, anchor: 'start', family },
+        { text: lines[0], x: px, y: 0.19 * fh + c, size: s, weight: 400, anchor: 'start', family },
+        { text: lines[1], x: px, y: 0.89 * fh, size: s, weight: 400, anchor: 'start', family },
       ]
     }
     if (word) {
-      const s = fit(lines[0], size * 0.6, room)
+      const wx = (def.w > 1 ? (keyId === 'caps' ? 0.09 : 0.155) : 0.08) * ONE_U_FACE
+      const s = fit(lines[0], size * 0.6, fw - 2 * wx)
       const right = RIGHT.has(keyId) && def.w >= 1.5
-      return [{ text: lines[0], x: right ? fw - mx : mx, y: fh / 2 + (s * CAP) / 2, size: s, weight: 400, anchor: right ? 'end' : 'start', family }]
+      return [{ text: lines[0], x: right ? fw - wx : wx, y: fh / 2 + (s * CAP) / 2, size: s, weight: 400, anchor: right ? 'end' : 'start', family }]
     }
-    const s = fit(lines[0], size, room)
+    const s = fit(fkey ? 'F12' : lines[0], size, room) // the F keys share one size: that of the longest
     return [{ text: lines[0], x: mx, y: top + s * CAP, size: s, weight: 400, anchor: 'start', family }]
   }
 
