@@ -1,8 +1,10 @@
+import { AreaLighting } from './area.ts'
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
 import { KEYS } from '../shared/keys.ts'
 import polygonClipping from 'polygon-clipping'
 import { CASE_MARGIN, LAYOUT_BY_ID, rotatePoint, type PlacedKey, type Layout } from '../shared/layouts.ts'
@@ -242,11 +244,19 @@ const DIM = 0.5 // the exposure at the bottom of the slider
 const FILL = 1.8 // the fill at the top: mid grey comes up about a stop
 // three has one tone-mapping uniform, so it carries both: up to KNEE it is the exposure, anything over is the fill
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
-  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  /vec3 CustomToneMapping\( vec3 color \) \{[^}]*\}/,
   `vec3 CustomToneMapping( vec3 color ) {
 	float e = min( toneMappingExposure, ${KNEE.toFixed(3)} );
 	float fill = max( toneMappingExposure - ${KNEE.toFixed(3)}, 0.0 ) * ${FILL.toFixed(3)};
-	color = NeutralToneMapping( color * ( e / toneMappingExposure ) ); // it multiplies by the uniform itself
+	// Area uses the published camera's highlight shoulder before ACES.
+    #if defined( SHADOWMAP_TYPE_BASIC ) || defined( AREA_FOCUS )
+      e *= .9894 / ${KNEE.toFixed(3)};
+      float excess = max(0.,e*max(color.r,max(color.g,color.b))-.31);
+      float shoulder = 1.+.82*excess*excess/(excess+.46);
+      color = ACESFilmicToneMapping(color*(e/toneMappingExposure)*inversesqrt(shoulder));
+    #else
+      color = NeutralToneMapping( color * ( e / toneMappingExposure ) );
+    #endif
 	float v = clamp( max( color.r, max( color.g, color.b ) ), 0.0, 1.0 );
 	return color * ( 1.0 + fill * ( 1.0 - v ) * ( 1.0 - v ) );
 }`,
@@ -256,23 +266,41 @@ const lightUniform = (light: number) => (light <= 50 ? DIM + (KNEE - DIM) * (lig
 
 // Nothing in the scene glows. A lighting is an environment map that every material is lit and reflected by: a
 // picture of a whole room, lamps included. "Softbox" is drawn here, a sphere for the ambient level and a few bright
-// panels, baked on first use. The others are photographs of real photo studios (HDR panoramas from Poly Haven, CC0,
+// panels, baked on first use. The HDR rigs are photographs of real photo studios (HDR panoramas from Poly Haven, CC0,
 // in client/public/lighting/), halved to 512 by 256, which is plenty for lighting, and turned so that their main
 // lamp stands behind and to the left of the board like Softbox's. They are fetched when first chosen.
 // One directional light is added on top, only because an environment map cannot cast shadows.
-export type LightingId = 'studio' | 'highkey' | 'octabox' | 'strips'
+export type LightingId = 'studio' | 'highkey' | 'octabox' | 'strips' | 'area'
 export const LIGHTINGS: { id: LightingId; name: string }[] = [
   { id: 'studio', name: 'Softbox' },
   { id: 'highkey', name: 'High key' },
   { id: 'octabox', name: 'Octabox' },
   { id: 'strips', name: 'Strips' },
+  { id: 'area', name: 'Area' },
 ]
 type RGB = [number, number, number]
 type Rig = {
   /** a photographed studio, by file name; or the drawn one: */
   hdr?: string
   room?: RGB // radiance of everything that is not a panel
-  panels?: { size: [number, number]; at: [number, number, number]; glow: RGB }[] // each one faces the board
+  panels?: { size: [number, number]; at: [number, number, number]; glow: RGB; turn?: number }[] // each one faces the board
+  /**
+   * Lamps that light the board themselves, with the room turned down to little more than what the metal reflects.
+   * They and the room panels are given in camera coordinates (x right, y up, z toward the viewer).
+   */
+  lamps?: {
+    key: Lamp
+    fill: Lamp
+    rim: Lamp
+    amber: Lamp
+    sky: { color: string; ground: string; power: number }
+    /** a card between the key and the board: the key fades out across it. Direction on the picture, where, how gradually */
+    flag: [number, number, number, number]
+    /** how wide the shadows' edges open with the distance to what casts them */
+    soft: number
+    /** every lamp and the room times this: the extra fill compensates for the flatter subject */
+    gain: number
+  }
   /** how strongly the environment lights the scene: the photographs are several times brighter than the drawn room */
   env: number
   /**
@@ -282,7 +310,10 @@ type Rig = {
    */
   key: { color: string; power: number; from?: [number, number, number]; aim?: [number, number] }
 }
+type Lamps = { key: THREE.RectAreaLight; fill: THREE.RectAreaLight; rim: THREE.RectAreaLight; amber: THREE.RectAreaLight; sky: THREE.HemisphereLight }
+type Lamp = { color: string; size: [number, number]; at: [number, number, number]; turn: number; power: number }
 const grey = (v: number): RGB => [v, v, v]
+const glow = (power: number, tint: RGB = [1, 0.993, 0.988]): RGB => [tint[0] * power, tint[1] * power, tint[2] * power]
 const KEY_BEARING = -132 // where the photographs' main lamp is turned to, and Softbox's key stands
 const RIGS: Record<LightingId, Rig> = {
   // a dark room, a big overhead softbox, strip lights front and sides
@@ -303,19 +334,53 @@ const RIGS: Record<LightingId, Rig> = {
   octabox: { hdr: 'octabox', env: 0.16, key: { color: '#ffffff', power: 0.95, aim: [KEY_BEARING, 44] } },
   // a pale room with two tall strip lights and a small octabox: long clean reflections (monochrome_studio_02)
   strips: { hdr: 'strips', env: 1.45, key: { color: '#fff8f0', power: 1.3, aim: [KEY_BEARING, 50] } },
+  // Eleveight's published Rim scene (y3 / scene-data), in picture coordinates.
+  // The warm strip and cool rim are behind the subject on the left.
+  // Reduce amber (17.5) and raise the fill (0.342) and room (0.172) for legible plastic caps.
+  area: {
+    room: [0.094, 0.096, 0.105],
+    panels: [
+      { size: [1.7, 7], at: [4, 1.3, 4], glow: glow(3.8, [0.923, 0.951, 1]), turn: 0.27 },
+      { size: [6, 1.6], at: [-2, -5.7, 4], glow: glow(2.4, [0.95, 0.961, 1]), turn: 0.19 },
+      { size: [10, 3.2], at: [0, 5, -4], glow: glow(4.5) },
+      { size: [2.2, 10], at: [-6, 0, -1.7], glow: glow(2.8) },
+      { size: [5, 3.4], at: [5, -3, -5], glow: glow(1.6) },
+      { size: [2.7, 6.4], at: [-1.9, 1, 7.9], glow: glow(1.65, [0.986, 0.993, 1]), turn: -0.61 },
+      { size: [0.36, 5.8], at: [2.35, -1, 8], glow: glow(1.5, [1, 0.986, 0.976]), turn: -0.62 },
+      { size: [1.2, 2.6], at: [0.22, -0.3, 7], glow: glow(0.035, [1, 1, 1]), turn: -0.61 },
+    ],
+    env: 0.32,
+    key: { color: '#fffaf7', power: 0.196 },
+    lamps: {
+      key: { color: '#fff9f4', size: [4675, 3112], at: [4593, 998, -976], turn: 0.18, power: 4.873 },
+      fill: { color: '#eaf0ff', size: [3080, 4200], at: [-3514, -720, 1573], turn: -0.18, power: 1.1 },
+      rim: { color: '#e4eeff', size: [680, 3600], at: [-3375, 1560, -2060], turn: 0, power: 8.449 },
+      amber: { color: '#ff620d', size: [550, 4560], at: [-2590, -920, -3950], turn: 0.57, power: 3.6 },
+      sky: { color: '#fafaff', ground: '#bec1cc', power: 0.0204 },
+      flag: [-0.694485, 0.76, -676, 456.86],
+      soft: 1.27,
+      gain: 1.37,
+    },
+  },
 }
+
+const RIG_WIDTH = 2110 // width of the reference chassis in its lighting coordinates
+RectAreaLightUniformsLib.init()
 
 function environment(renderer: THREE.WebGLRenderer, rig: Rig): THREE.Texture {
   const s = new THREE.Scene()
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(...(rig.room ?? grey(0.14))), side: THREE.BackSide })))
+  const room = new THREE.Group()
+  s.add(room)
+  room.add(new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(...(rig.room ?? grey(0.14))), side: THREE.BackSide })))
   for (const p of rig.panels ?? []) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(...p.size), new THREE.MeshBasicMaterial({ color: new THREE.Color(...p.glow), side: THREE.DoubleSide }))
     m.position.set(...p.at)
     m.lookAt(0, 0, 0)
-    s.add(m)
+    if (p.turn) m.rotateZ(p.turn)
+    room.add(m)
   }
   const pmrem = new THREE.PMREMGenerator(renderer)
-  const tex = pmrem.fromScene(s, 0.03).texture
+  const tex = pmrem.fromScene(s, rig.lamps ? 0 : 0.03).texture
   pmrem.dispose()
   s.traverse((o) => {
     const mesh = o as THREE.Mesh
@@ -386,7 +451,7 @@ function legendMesh(label: string, top: Top, keyId: string, style: LegendStyle):
   return new THREE.Mesh(g, m)
 }
 
-function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Group {
+function buildBoard(area: AreaLighting, kit: KitState, layoutId: string, legends: boolean): THREE.Group {
   const layout = LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl
   const style = kit.legendStyle ?? 'plain'
   const group = new THREE.Group()
@@ -453,6 +518,11 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
     mesh.receiveShadow = true
     group.add(mesh)
   }
+  for (const g of baseGeometries(W, D, bottomAt, layout.cases)) {
+    const base = new THREE.Mesh(g, caseMat)
+    base.receiveShadow = true
+    group.add(base)
+  }
   if (!layout.cases) group.add(...portParts(W))
   // plate: closes the well just under the caps, so nothing shows through between or beneath them
   const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75 })
@@ -488,6 +558,7 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
   group.position.y = py
   group.userData.size = [W, D]
   const recolour = (k: KitState) => {
+    area.paint(layout, k)
     for (const c of k.colors) {
       mats.get(c.id)?.color.set(c.hex)
       bars.get(c.id)?.color.set(c.hex)
@@ -499,6 +570,7 @@ function buildBoard(kit: KitState, layoutId: string, legends: boolean): THREE.Gr
     plateMat.color.set(shade(body, -0.86))
   }
   recolour(kit)
+  area.bind(group, caseMat)
   group.userData.recolour = recolour
   return group
 }
@@ -585,6 +657,20 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
   return [shell, walls, deck, back, portWalls(W)]
 }
 
+/** The underside of each body: flat, where it would meet a floor, facing down. Seen once the board is turned over. */
+function baseGeometries(W: number, D: number, bottomAt: (z: number) => number, cases?: Pt[][]): THREE.BufferGeometry[] {
+  const edge = 0.035 // the shell's lowest ring
+  const outlines = cases ? cases.map((c) => insetOutline(c, edge)) : [ring(W + 2 * CASE_M - 2 * edge, D + 2 * CASE_M - 2 * edge, CASE_R - edge, 8, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)]
+  return outlines.map((pts) => {
+    const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z))))
+    g.rotateX(Math.PI / 2) // drawn in x and z facing the viewer; laid flat it faces down
+    const pos = g.attributes.position
+    for (let i = 0; i < pos.count; i++) pos.setY(i, bottomAt(pos.getZ(i)))
+    g.computeVertexNormals()
+    return g
+  })
+}
+
 /** One body: its outer shell, its wells' inner walls and its top deck. `outline` gives its edge moved in by some inset. */
 function bodyGeometries(outline: (inset: number) => Pt[], wells: Pt[][][], bottomAt: (z: number) => number): [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry] {
 
@@ -628,6 +714,7 @@ function bodyGeometries(outline: (inset: number) => Pt[], wells: Pt[][][], botto
   const walls = new THREE.BufferGeometry()
   walls.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3))
   walls.computeVertexNormals()
+  walls.setAttribute('recess', new THREE.BufferAttribute(new Float32Array(walls.attributes.position.count).fill(1), 1))
 
   // deck: everything inside the bevelled outline except the wells, plus any islands. Shape y is -z so it faces up once laid flat.
   const v2 = (r: Pt[]) => r.map(([x, z]) => new THREE.Vector2(x, -z))
@@ -698,10 +785,55 @@ function portParts(W: number): THREE.Mesh[] {
 }
 
 /** Stands the key light where the lighting's rig puts it for this board, and refits its shadow. */
-function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig }) {
+function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; lamps: Lamps; area: AreaLighting; camera: THREE.PerspectiveCamera; scene: THREE.Scene }) {
   if (!c.board) return
   const [W, D] = c.board.userData.size as [number, number]
   const { from, aim: toward } = c.rig.key
+  const rig = c.rig.lamps
+  if (rig) {
+    c.light.shadow.mapSize.set(2560, 2560)
+    const k = W / RIG_WIDTH, centre = new THREE.Vector3(W / 2, 0.2, D / 2)
+    // Follow the view like the demo's fixed studio. Stop pitching before
+    // the grazing key dips below the deck when orbiting directly overhead.
+    const angles = new THREE.Euler().setFromQuaternion(c.camera.quaternion, 'YXZ')
+    angles.x = Math.max(angles.x, -1.03)
+    const q = new THREE.Quaternion().setFromEuler(angles)
+    c.scene.environmentRotation.setFromQuaternion(q)
+    c.light.shadow.bias = -0.000184
+    c.light.shadow.normalBias = k
+    for (const name of ['key', 'fill', 'rim', 'amber'] as const) {
+      const lamp = c.lamps[name], at = rig[name]
+      lamp.position.set(...at.at)
+      lamp.quaternion.identity()
+      lamp.lookAt(0, 0, 0)
+      lamp.rotateZ(at.turn)
+      // The lying keyboard presents its tops at a shallower angle than the
+      // reference back plate. Lift the key in the image plane to rake across them.
+      if (name === 'key') {
+        const lift = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.57)
+        lamp.position.applyQuaternion(lift)
+        lamp.quaternion.premultiply(lift)
+      }
+      lamp.quaternion.premultiply(q)
+      lamp.position.applyQuaternion(q).multiplyScalar(k).add(centre)
+      lamp.width = at.size[0] * k
+      lamp.height = at.size[1] * k
+    }
+    c.light.position.copy(c.lamps.key.position)
+    c.light.target.position.copy(centre)
+    const { width, near, far } = fitShadow(c.light, c.board, true)
+    const [fx, fy, fz, fw] = rig.flag
+    const x = new THREE.Vector3(1, 0, 0).applyQuaternion(q)
+    const y = new THREE.Vector3(0, 1, 0).applyQuaternion(q)
+    c.lamps.sky.position.set(0, 1, 0).applyQuaternion(q)
+    const n = x.multiplyScalar(fx).addScaledVector(y, fy).divideScalar(k * fw)
+    c.area.aim(centre, k, rig.soft, width, far - near, n, -centre.dot(n) - fz / fw)
+    return
+  }
+  c.scene.environmentRotation.set(0, 0, 0)
+  c.light.shadow.mapSize.set(4096, 4096)
+  c.light.shadow.bias = -0.0008
+  c.light.shadow.normalBias = 0.015
   if (toward) {
     const a = THREE.MathUtils.degToRad(toward[0]), e = THREE.MathUtils.degToRad(toward[1])
     c.light.position.set(W / 2 + 20 * Math.cos(e) * Math.cos(a), 20 * Math.sin(e), D / 2 + 20 * Math.cos(e) * Math.sin(a))
@@ -711,7 +843,7 @@ function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig }
 }
 
 /** Fit the light's shadow frustum to the board, so the whole shadow map is spent on it. */
-function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D) {
+function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D, square = false) {
   board.updateMatrixWorld(true)
   const box = new THREE.Box3().setFromObject(board)
   box.min.y = Math.max(box.min.y, FLOOR_Y) // nothing under the floor needs a shadow
@@ -737,6 +869,11 @@ function fitShadow(light: THREE.DirectionalLight, board: THREE.Object3D) {
       const o = pos.clone().addScaledVector(ax, x).addScaledVector(ay, y)
       far = Math.max(far, (FLOOR_Y - 0.05 - o.y) / dir.y)
     }
+  if (square) {
+    // one texel then covers as much across as up, which the soft shadow's round disc of samples relies on
+    const grow = (x1 - x0 - (y1 - y0)) / 2
+    if (grow > 0) { y0 -= grow; y1 += grow } else { x0 += grow; x1 -= grow }
+  }
   const cam = light.shadow.camera
   cam.left = x0; cam.right = x1; cam.bottom = y0; cam.top = y1
   cam.near = Math.max(0.1, near - 0.5); cam.far = far + 0.5
@@ -819,12 +956,15 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
       uFwd: { value: new THREE.Vector3() },
       uFocus: { value: new THREE.Vector3() },
       uNormal: { value: new THREE.Vector3() },
+      uParallel: { value: false },
       uPower: { value: 0 },
       uAspect: { value: 1 },
       uHeight: { value: 1 }, // of the buffer, in pixels
       uShare: { value: last ? 0.28 : 1 }, // this pass's part of the radius
       uTurn: { value: last ? 1.1 : 0 },
       uBackdrop: { value: new THREE.Color() },
+      uSweep: { value: 0 }, // 1: the backdrop is the sweep
+      uTint: { value: new THREE.Color() },
     },
     depthTest: false,
     depthWrite: false,
@@ -835,14 +975,18 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
       uniform sampler2D tMap;
       uniform mat4 uInv;
       uniform vec3 uCam, uFwd, uFocus, uNormal, uBackdrop;
-      uniform float uPower, uAspect, uHeight, uShare, uTurn;
+      uniform bool uParallel;
+      uniform float uPower, uHeight, uShare, uTurn, uSweep;
       varying vec2 vUv;
+      ${SWEEP}
       // the blur radius at a point of the picture, as a share of its height
       float radius(vec2 uv) {
         vec4 back = uInv * vec4(uv * 2.0 - 1.0, 1.0, 1.0); // where this pixel's ray leaves the view
-        vec3 dir = normalize(back.xyz / back.w - uCam);
+        vec3 dir = uParallel ? uFwd : normalize(back.xyz / back.w - uCam);
+        vec3 origin = back.xyz / back.w - uCam;
+        origin = uParallel ? origin - dot(origin,uFwd)*uFwd : vec3(0.);
         float down = dot(dir, uNormal);
-        float t = dot(uFocus - uCam, uNormal) / down;
+        float t = dot(uFocus - uCam - origin, uNormal) / down;
         // a ray that never meets the keyboard's plane is looking at the far distance
         float z = (down < -1e-4 && t > 0.0) ? t * dot(dir, uFwd) : 1e6;
         float zf = dot(uFocus - uCam, uFwd);
@@ -868,7 +1012,8 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
           #if defined( TONE_MAPPING )
             lit = toneMapping(lit);
           #endif
-          gl_FragColor = vec4(lit * c.a + uBackdrop * (1.0 - c.a), 1.0);
+          vec3 back = uSweep > 0.5 ? sRGBTransferEOTF( vec4( sweep( vUv ), 1.0 ) ).rgb : uBackdrop;
+          gl_FragColor = vec4(lit * c.a + back * (1.0 - c.a), 1.0);
           #include <colorspace_fragment>
         #else
           gl_FragColor = c;
@@ -877,11 +1022,65 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
   })
 }
 
+// ---------- the sweep ----------
+// Behind a board that hangs in the air there is no flat colour but a studio sweep in the backdrop's colour: a pool of
+// light low on the left that falls away to the upper right, and a little more light where the paper curves forward at
+// the bottom. It belongs to the picture, not the scene: it stays put while the board is turned.
+const SWEEP = /* glsl */ `
+  uniform vec3 uTint; // the backdrop colour, as shown
+  uniform float uAspect;
+  vec3 sweep( vec2 uv ) {
+    vec2 p = vec2(-.3327,-.27334) + (uv-.5)*2.06606*vec2(uAspect,1.);
+    float bend = smoothstep( 0.22, 1.98, - p.y );
+    vec2 d = ( p + vec2( 1.65, 1.25 - 0.23 * bend ) ) * vec2( 0.21, 0.24 );
+    float r = 1.0 + dot( d, d );
+    float wash = 1.0 / ( r * r );
+    vec3 paper = vec3(.246,.25,.264) + vec3(.285,.286,.293)*(.23225+.69*wash+.12*bend)
+               + vec3(.0045,.0015,.0003)*wash;
+    vec3 col = paper * uTint;
+    // a grain of one step keeps so slow a slope from showing as stripes
+    float dither = fract( 52.982 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5;
+    return clamp( col + dither / 255.0, 0.0, 1.0 );
+  }`
+function sweepMesh(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      uniforms: { uTint: { value: new THREE.Color() }, uAspect: { value: 1 } },
+      vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }`,
+      fragmentShader: /* glsl */ `varying vec2 vUv; ${SWEEP} void main() { gl_FragColor = vec4( sweep( vUv ), 1.0 ); }`,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  )
+  m.frustumCulled = false
+  m.renderOrder = -1000 // before everything, which then draws over it
+  m.visible = false
+  return m
+}
+
 /** The long edge of a saved 3D shot, in pixels. The view on screen is drawn at a fraction of this. */
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'studio', surface: surfaceId = null, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; surface?: SurfaceId | null; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; focus: { x: number; z: number } }, layoutId: string) {
+  if (!c.board || c.framed === layoutId) return
+  c.framed = layoutId
+  const [W, D] = c.board.userData.size as [number, number]
+  c.focus = { x: W / 2, z: D / 2 }
+  const target = new THREE.Vector3(W / 2, 0.2, D / 2)
+  const dist = Math.max(W * 1.55, D * 3.2) + 6
+  const from = new THREE.Vector3(-0.42, 0.78, 0.82)
+  c.controls.target.copy(target)
+  c.camera.position.copy(target).add(from.normalize().multiplyScalar(dist))
+  c.controls.minDistance = 4
+  c.controls.maxDistance = dist * 2.2
+  c.controls.update()
+}
+
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'area', surface: surfaceId = null, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; surface?: SurfaceId | null; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+  const hung = !surfaceId // with no surface under it, it hangs in front of the sweep
   const blurNow = useRef(blur) // 0 is off
   const ready = useRef(onReady)
   ready.current = onReady
@@ -899,25 +1098,27 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       live = false
     }
   }, [legends, kit.legendStyle])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; ground: THREE.Mesh; contact: THREE.Mesh; framed?: string; focus: { x: number; z: number }; stale: boolean; rig: Rig; envs: Map<LightingId, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; hung: boolean; framed?: string; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
     const el = host.current!
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
     renderer.shadowMap.enabled = true
+    renderer.shadowMap.autoUpdate = false
     renderer.shadowMap.type = THREE.PCFShadowMap
-    // neutral tone mapping keeps colourway hues true instead of bleaching them; the custom one is it, plus the fill
+    // Custom maps Area through the highlight shoulder and other rigs through Neutral.
     renderer.toneMapping = THREE.CustomToneMapping
     el.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
     // environment maps are baked when first asked for and kept for as long as this view lives
-    const envs = new Map<LightingId, THREE.Texture>()
+    const envs = new Map<string, THREE.Texture>()
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 400)
+    const parallel = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
+    let lens: THREE.PerspectiveCamera | THREE.OrthographicCamera = camera
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
     controls.maxPolarAngle = Math.PI / 2 - 0.05
-    // one key light for cast shadows; everything else comes from the environment (see RIGS)
+    // Only the key casts shadows. Area shares its visibility with the rectangular key.
     const light = new THREE.DirectionalLight(0xffffff, 1.4)
     light.castShadow = true
     // a large map fitted tightly to the board (see fitShadow) keeps the edge fine; the filter takes only five
@@ -927,25 +1128,45 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     light.shadow.normalBias = 0.015
     light.shadow.radius = 2
     scene.add(light, light.target)
+    // the lamps of a rig that has them (see RIGS): dark until one is chosen. The key comes first: it is the one shadowed
+    const lamps: Lamps = { key: new THREE.RectAreaLight(), fill: new THREE.RectAreaLight(), rim: new THREE.RectAreaLight(), amber: new THREE.RectAreaLight(), sky: new THREE.HemisphereLight() }
+    for (const l of [lamps.key, lamps.fill, lamps.rim, lamps.amber, lamps.sky]) {
+      l.visible = false
+      scene.add(l)
+    }
     const ground = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 48), new THREE.MeshStandardMaterial({ color: '#d3d8df', roughness: 0.92, metalness: 0 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.y = FLOOR_Y
     ground.receiveShadow = true
+    const area = new AreaLighting()
+    area.bind(ground)
     scene.add(ground)
+    const sweep = sweepMesh()
+    scene.add(sweep)
     // the soft darkening where the body sits on the surface, which the single key light cannot give
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: contactOf(''), transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
     contact.rotation.x = -Math.PI / 2
     contact.position.y = FLOOR_Y + 0.002
     contact.renderOrder = 1
     scene.add(contact)
-    ctx.current = { renderer, scene, camera, controls, light, ground, contact, focus: { x: 0, z: 0 }, stale: true, rig: RIGS.studio, envs, tile: null }
+    // Schedule one frame per change. Damping generates its own change events
+    // until the camera settles, then the viewer has no active animation loop.
+    let raf = 0
+    const invalidate = () => {
+      if (!raf) raf = requestAnimationFrame(loop)
+    }
+    ctx.current = { renderer, scene, camera, controls, light, lamps, ground, contact, sweep, area, hung: false, focus: { x: 0, z: 0 }, invalidate, rig: RIGS.studio, envs, tile: null }
+    const touch = window.matchMedia('(any-pointer: coarse)').matches
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
       if (!w || !h) return
+      // Cap only the interactive drawing buffer. PNG export sets its own ratio.
+      renderer.setPixelRatio(Math.min(2, Math.max(1.55, window.devicePixelRatio), Math.sqrt((touch ? 1.3e6 : 3.25e6) / (w * h)), (touch ? 1728 : 2600) / Math.max(w, h)))
       renderer.setSize(w, h)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
-      if (ctx.current) ctx.current.stale = true
+      sweep.material.uniforms.uAspect.value = w / h
+      ctx.current?.invalidate()
     }
     const ro = new ResizeObserver(resize)
     ro.observe(el)
@@ -960,12 +1181,37 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     /** Draws a frame to the canvas at whatever size its drawing buffer has: the scene as it is, or through the focus passes. */
     const draw = () => {
       const c = ctx.current
-      if (!blurNow.current || !c?.board) {
+      if (!c?.board) return
+      renderer.getDrawingBufferSize(size)
+      lens = camera
+      if (c.rig.lamps && c.hung) {
+        // Match the framing at OrbitControls' target, including wheel zoom and pan.
+        const half = camera.position.distanceTo(controls.target) * Math.tan(camera.fov * Math.PI / 360)
+        parallel.position.copy(camera.position)
+        parallel.quaternion.copy(camera.quaternion)
+        parallel.top = half
+        parallel.bottom = -half
+        parallel.right = half * camera.aspect
+        parallel.left = -parallel.right
+        parallel.updateProjectionMatrix()
+        lens = parallel
+      }
+      renderer.shadowMap.needsUpdate = true
+      if (c.rig.lamps) {
+        aim(c)
+        area.prepare(renderer, scene, lens, size)
+      }
+      if (!blurNow.current) {
         renderer.setRenderTarget(null)
-        renderer.render(scene, camera)
+        renderer.render(scene, lens)
         return
       }
-      renderer.getDrawingBufferSize(size)
+      const last = fine.material as THREE.ShaderMaterial
+      if (!!last.defines.AREA_FOCUS !== !!c.rig.lamps) {
+        if (c.rig.lamps) last.defines.AREA_FOCUS = 1
+        else delete last.defines.AREA_FOCUS
+        last.needsUpdate = true
+      }
       // a saved shot is several times the screen's size: fewer samples there keep the buffers within reach
       const samples = size.x * size.y > 9e6 ? 2 : 4
       if (!sharp || sharp.width !== size.x || sharp.height !== size.y || sharp.samples !== samples) {
@@ -974,29 +1220,34 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
         sharp = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples })
         soft = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false })
       }
-      camera.updateMatrixWorld()
+      lens.updateMatrixWorld()
       c.board.updateMatrixWorld()
-      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
+      pv.multiplyMatrices(lens.projectionMatrix, lens.matrixWorldInverse).invert()
       for (const q of [wide, fine]) {
         const u = (q.material as THREE.ShaderMaterial).uniforms
         u.uInv.value.copy(pv)
-        camera.getWorldPosition(u.uCam.value)
-        camera.getWorldDirection(u.uFwd.value)
+        lens.getWorldPosition(u.uCam.value)
+        lens.getWorldDirection(u.uFwd.value)
         u.uFocus.value.copy(focusPoint())
         u.uNormal.value.copy(up.set(0, 1, 0).transformDirection(c.board.matrixWorld))
+        u.uParallel.value = lens === parallel
         u.uPower.value = focusPower(blurNow.current)
         u.uAspect.value = size.x / size.y
         u.uHeight.value = size.y
         if (scene.background instanceof THREE.Color) u.uBackdrop.value.copy(scene.background)
+        u.uSweep.value = c.hung ? 1 : 0
+        u.uTint.value.copy(sweep.material.uniforms.uTint.value)
       }
       // the scene over nothing, so the last pass can tell it from the backdrop
       const backdrop = scene.background
       const alpha = renderer.getClearAlpha()
       renderer.getClearColor(clear)
       scene.background = null
+      sweep.visible = false // the last pass lays it, sharp, behind the blurred scene
       renderer.setClearColor(0x000000, 0)
       renderer.setRenderTarget(sharp)
-      renderer.render(scene, camera)
+      renderer.render(scene, lens)
+      sweep.visible = c.hung
       scene.background = backdrop
       renderer.setClearColor(clear, alpha)
       ;(wide.material as THREE.ShaderMaterial).uniforms.tMap.value = sharp.texture
@@ -1018,13 +1269,13 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       const c = ctx.current
       if (!c?.board || !dot.hasPointerCapture(e.pointerId)) return
       const r = renderer.domElement.getBoundingClientRect()
-      ray.setFromCamera(ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera)
+      ray.setFromCamera(ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), lens)
       plane.setFromNormalAndCoplanarPoint(up.set(0, 1, 0).transformDirection(c.board.matrixWorld), focusPoint())
       if (!ray.ray.intersectPlane(plane, hit)) return
       c.board.worldToLocal(hit)
       const [W, D] = c.board.userData.size as [number, number]
       c.focus = { x: THREE.MathUtils.clamp(hit.x, -FOCUS_REACH, W + FOCUS_REACH), z: THREE.MathUtils.clamp(hit.z, -FOCUS_REACH, D + FOCUS_REACH) }
-      c.stale = true
+      c.invalidate()
     }
     dot.addEventListener('pointerdown', (e) => {
       e.preventDefault()
@@ -1035,24 +1286,19 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       const c = ctx.current
       const on = !!blurNow.current && !!c?.board
       if (on) {
-        at.copy(focusPoint()).project(camera)
+        at.copy(focusPoint()).project(lens)
         dot.style.transform = `translate(${((at.x + 1) / 2) * el.clientWidth}px, ${((1 - at.y) / 2) * el.clientHeight}px)`
       }
       dot.hidden = !on || at.z > 1
     }
 
-    let raf = 0
+    controls.addEventListener('change', invalidate)
+    renderer.domElement.addEventListener('webglcontextrestored', invalidate)
     let drawn = false
-    let frame = 0
-    const loop = () => {
-      const moved = controls.update()
-      const c = ctx.current
-      // The focus passes cost many times a plain frame, so with focus on a frame is drawn only when something changed
-      // (and now and then regardless, in case a change was missed). Without it every frame is drawn, as before.
-      if (!blurNow.current || moved || c?.stale || frame++ % 30 === 0 || !drawn) {
-        draw()
-        if (c) c.stale = false
-      }
+    function loop() {
+      raf = 0
+      controls.update()
+      draw()
       placeDot()
       // The first frame with the board in it is the slow one (shaders, the shadow map). Only now is there a picture
       // to show, so the editor is told and can fade the scene in.
@@ -1060,9 +1306,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
         drawn = true
         ready.current?.()
       }
-      raf = requestAnimationFrame(loop)
     }
-    loop()
+    invalidate()
     // A saved shot is the framing on screen drawn again at SHOT_EDGE, not a copy of the canvas: for one frame the
     // drawing buffer grows (its size on the page does not), the picture is taken, and it goes back.
     if (shoot) {
@@ -1090,6 +1335,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       if (shoot) shoot.current = null
       cancelAnimationFrame(raf)
       ro.disconnect()
+      controls.removeEventListener('change', invalidate)
+      renderer.domElement.removeEventListener('webglcontextrestored', invalidate)
       controls.dispose()
       sharp?.dispose()
       soft?.dispose()
@@ -1101,6 +1348,14 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       if (ctx.current?.board) disposeBoard(ctx.current.board)
       for (const e of envs.values()) e.dispose()
       for (const t of ctx.current?.tile?.maps ?? []) t.dispose()
+      area.dispose()
+      light.shadow.dispose()
+      sweep.geometry.dispose()
+      sweep.material.dispose()
+      ground.geometry.dispose()
+      ground.material.dispose()
+      contact.geometry.dispose()
+      contact.material.dispose()
       renderer.dispose()
       el.removeChild(renderer.domElement)
       ctx.current = null
@@ -1114,20 +1369,10 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       c.scene.remove(c.board)
       disposeBoard(c.board)
     }
-    c.board = buildBoard(kit, layoutId, legends)
+    c.board = buildBoard(c.area, kit, layoutId, legends)
     c.scene.add(c.board)
     const [W, D] = c.board.userData.size as [number, number]
-    // re-frame the camera only when the layout changes, so orbiting survives edits
-    if (c.framed !== layoutId) {
-      c.framed = layoutId
-      c.focus = { x: W / 2, z: D / 2 }
-      const target = new THREE.Vector3(W / 2, 0.2, D / 2)
-      const dist = Math.max(W * 1.55, D * 3.2) + 6
-      c.controls.target.copy(target)
-      c.camera.position.copy(target).add(new THREE.Vector3(-0.42, 0.78, 0.82).normalize().multiplyScalar(dist))
-      c.controls.minDistance = 4
-      c.controls.maxDistance = dist * 2.2
-    }
+    frame(c, layoutId)
     aim(c)
     ;(c.contact.material as THREE.MeshBasicMaterial).map = contactOf(layoutId)
     // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
@@ -1135,15 +1380,24 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
     c.contact.position.x = W / 2
     c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
-    c.stale = true
+    c.invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends, fonts])
 
   useEffect(() => {
     const c = ctx.current
+    if (!c) return
+    c.hung = hung
+    c.sweep.visible = hung
+    c.invalidate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hung])
+
+  useEffect(() => {
+    const c = ctx.current
     if (!c?.board) return
     c.board.userData.recolour(kit)
-    c.stale = true
+    c.invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hues])
 
@@ -1155,21 +1409,42 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     const rig = RIGS[id]
     const use = (env: THREE.Texture) => {
       c.rig = rig
+      c.controls.dampingFactor = rig.lamps ? 0.28 : 0.05
       c.scene.environment = env
-      c.scene.environmentIntensity = rig.env
+      const gain = rig.lamps?.gain ?? 1
+      c.scene.environmentIntensity = rig.env * gain
       c.light.color.set(rig.key.color)
-      c.light.intensity = rig.key.power
+      c.light.intensity = rig.key.power * gain
+      // lamps this large need the soft shadow, which reads the shadow map plain (see STUDIO_PARS)
+      c.renderer.shadowMap.type = rig.lamps ? THREE.BasicShadowMap : THREE.PCFShadowMap
+      for (const name of ['key', 'fill', 'rim', 'amber'] as const) {
+        const lamp = c.lamps[name], as = rig.lamps?.[name]
+        lamp.visible = !!as
+        if (as) {
+          lamp.color.set(as.color)
+          lamp.intensity = as.power * gain
+        }
+      }
+      const sky = rig.lamps?.sky
+      c.lamps.sky.visible = !!sky
+      if (sky) {
+        c.lamps.sky.color.set(sky.color)
+        c.lamps.sky.groundColor.set(sky.ground)
+        c.lamps.sky.intensity = sky.power * gain
+      }
       aim(c)
-      c.stale = true
+      c.invalidate()
     }
-    const drawn = () => {
-      let env = c.envs.get('studio')
-      if (!env) c.envs.set('studio', (env = environment(c.renderer, RIGS.studio)))
+    const draw = (which: LightingId) => {
+      const r = RIGS[which]
+      let env = c.envs.get(which)
+      if (!env) c.envs.set(which, (env = environment(c.renderer, r)))
       return env
     }
-    const have = c.envs.get(id)
+    const drawn = () => draw('studio')
+    const have = rig.hdr ? c.envs.get(id) : undefined
     if (have) return use(have)
-    if (!rig.hdr) return use(drawn())
+    if (!rig.hdr) return use(draw(id))
     // nothing is lit without an environment: until the photograph arrives a scene that has none borrows the drawn one
     if (!c.scene.environment) {
       c.scene.environment = drawn()
@@ -1194,9 +1469,10 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     }
   }, [lighting])
 
-  // What the board stands on. Plain: a seamless sweep, the floor is the backdrop colour and fades into it toward the
-  // horizon. With a surface: its scanned maps repeat across the floor at their real size, and it fades into its own
-  // tone instead. The maps are fetched when the surface is chosen; until they arrive the floor stays as it was.
+  // What the board stands on. Nothing, unless a surface is chosen: it hangs in the backdrop colour, with no floor
+  // under it and so no shadow on one. With a surface: its scanned maps repeat across the floor at their real size, and
+  // it fades into its own tone toward the horizon. The maps are fetched when the surface is chosen; until they arrive
+  // the scene stays as it was.
   useEffect(() => {
     const c = ctx.current
     if (!c) return
@@ -1207,7 +1483,11 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       c.tile = maps && surfaceId ? { id: surfaceId, maps } : null
       const far = s ? s.fade : backdrop
       c.scene.background = new THREE.Color(far)
-      c.scene.fog = new THREE.Fog(far, 90, 260)
+      const tint = c.sweep.material.uniforms.uTint.value as THREE.Color
+      // The measured sweep is #78787d at its centre. Tint it around that point.
+      tint.set(backdrop).convertLinearToSRGB().multiply(new THREE.Color(255 / 120, 255 / 120, 255 / 125))
+      c.scene.fog = s ? new THREE.Fog(far, 90, 260) : null // only the floor reaches far enough to need it
+      c.ground.visible = c.contact.visible = !!s
       floor.color.set(s ? '#ffffff' : backdrop)
       floor.map = maps?.[0] ?? null
       floor.normalMap = maps?.[1] ?? null
@@ -1216,7 +1496,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       floor.roughness = s?.roughness ?? 0.92
       floor.metalness = s?.metalness ?? 0
       floor.needsUpdate = true
-      c.stale = true
+      c.invalidate()
     }
     if (!surfaceId) return lay(null)
     if (c.tile?.id === surfaceId) return lay(c.tile.maps) // the backdrop changed under a surface already laid
@@ -1249,12 +1529,12 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
   useEffect(() => {
     if (!ctx.current) return
     ctx.current.renderer.toneMappingExposure = lightUniform(light)
-    ctx.current.stale = true
+    ctx.current.invalidate()
   }, [light])
 
   useEffect(() => {
     blurNow.current = blur
-    if (ctx.current) ctx.current.stale = true
+    ctx.current?.invalidate()
   }, [blur])
 
   return <div className="board3d" ref={host} />

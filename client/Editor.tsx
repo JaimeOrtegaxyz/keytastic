@@ -446,7 +446,11 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
   const hoverDef = hover ? KEYS[hover] : null
   const hoverKit = hover ? [...p.addons].reverse().find((a) => a.enabled && a.overrides[hover]) : undefined // the add-on whose cap is showing on that key
+  // The automatic Area sweep belongs only to 3D. Explicit colours still carry across views.
+  const areaPaper = !shown.backdrop && !p.surface && (p.lighting ?? 'area') === 'area'
   const backdrop = posterColor(shown)
+  const backdrop3d = areaPaper ? '#78787d' : backdrop
+  const stageColor = view === '3d' ? backdrop3d : backdrop
   const usedInBase = new Set([p.base, ...Object.values(p.assign)])
   const layoutIndex = LAYOUTS.findIndex((l) => l.id === layout.id)
   const cycle = (by: number) => setLayoutId(LAYOUTS[(layoutIndex + by + LAYOUTS.length) % LAYOUTS.length].id)
@@ -669,7 +673,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
           <section className="rail-foot">
             <h3>Stage</h3>
             <div className="dabs">
-              {([['case', 'Case', 'The keyboard’s case', shown.caseColor], ['backdrop', 'Backdrop', 'Behind the board, and on its gallery card', backdrop]] as const).map(([part, name, title, hex]) => (
+              {([['case', 'Case', 'The keyboard’s case', shown.caseColor], ['backdrop', 'Backdrop', 'Behind the board, and on its gallery card', stageColor]] as const).map(([part, name, title, hex]) => (
                 <button key={part} className={`dab ${lab === part ? 'on' : ''}`} title={title} aria-expanded={lab === part} onClick={() => (lab === part ? setLab(null) : openLab(part))}>
                   <i style={{ background: hex }} /> {name}
                 </button>
@@ -677,8 +681,8 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
             </div>
             {/* the two below only show in the 3D view, so choosing one goes there */}
             <div className="dabs">
-              <Pick label="Surface" title="What the board stands on in the 3D view" value={p.surface ?? 'plain'} options={[{ id: 'plain', name: 'Plain' }, ...SURFACES]} onPick={(id) => scene((d) => (id === 'plain' ? delete d.surface : (d.surface = id)))} />
-              <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'studio'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
+              <Pick label="Surface" title="What the board stands on in the 3D view, if anything" value={p.surface ?? 'plain'} options={[{ id: 'plain', name: 'None' }, ...SURFACES]} onPick={(id) => scene((d) => (id === 'plain' ? delete d.surface : (d.surface = id)))} />
+              <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'area'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
             </div>
           </section>
         </aside>
@@ -689,7 +693,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
             <span className="dim" title="Its number in the gallery">{number != null ? `/ ${pad2(number)}` : ''}</span>
             <span className="save-state">{saved ? 'Saved' : 'Saving…'}</span>
           </h3>
-          <div className={`stage view-${view} tool-${tool} ${refining ? 'busy' : ''} ${fresh ? 'fresh' : ''}`} style={{ '--bg': backdrop, '--on': inkOn(backdrop) } as React.CSSProperties}>
+          <div className={`stage view-${view} tool-${tool} ${refining ? 'busy' : ''} ${fresh ? 'fresh' : ''}`} style={{ '--bg': stageColor, '--on': view === '3d' && areaPaper ? '#ffffff' : inkOn(stageColor) } as React.CSSProperties}>
             <div className="stage-top">
               <div className="stage-id">
                 <label className="name-fit" data-value={p.name || 'Untitled'} style={{ '--fit': fit } as React.CSSProperties}>
@@ -724,7 +728,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'studio'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop3d} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'area'} surface={p.surface ?? null} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>
