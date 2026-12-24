@@ -266,17 +266,15 @@ const lightUniform = (light: number) => (light <= 50 ? DIM + (KNEE - DIM) * (lig
 
 // Nothing in the scene glows. A lighting is an environment map that every material is lit and reflected by: a
 // picture of a whole room, lamps included. "Softbox" is drawn here, a sphere for the ambient level and a few bright
-// panels, baked on first use. The HDR rigs are photographs of real photo studios (HDR panoramas from Poly Haven, CC0,
-// in client/public/lighting/), halved to 512 by 256, which is plenty for lighting, and turned so that their main
-// lamp stands behind and to the left of the board like Softbox's. They are fetched when first chosen.
+// panels, baked on first use. "Octabox" is a photograph of a real photo studio (an HDR panorama from Poly Haven, CC0,
+// in client/public/lighting/), halved to 512 by 256, which is plenty for lighting, and turned so that its main
+// lamp stands behind and to the left of the board like Softbox's. It is fetched when first chosen.
 // One directional light is added on top, only because an environment map cannot cast shadows.
-export type LightingId = 'studio' | 'highkey' | 'octabox' | 'strips' | 'area'
+export type LightingId = 'area' | 'studio' | 'octabox'
 export const LIGHTINGS: { id: LightingId; name: string }[] = [
-  { id: 'studio', name: 'Softbox' },
-  { id: 'highkey', name: 'High key' },
-  { id: 'octabox', name: 'Octabox' },
-  { id: 'strips', name: 'Strips' },
   { id: 'area', name: 'Area' },
+  { id: 'studio', name: 'Softbox' },
+  { id: 'octabox', name: 'Octabox' },
 ]
 type RGB = [number, number, number]
 type Rig = {
@@ -328,12 +326,9 @@ const RIGS: Record<LightingId, Rig> = {
     env: 1,
     key: { color: '#ffffff', power: 1.4, from: [-0.35, 16, -7] },
   },
-  // a white cyclorama lit by four softboxes: bright, even, soft shadows (studio_small_08)
-  highkey: { hdr: 'highkey', env: 0.85, key: { color: '#ffffff', power: 0.9, aim: [KEY_BEARING, 52] } },
-  // a dark studio with one bare lamp high behind and a large octabox filling from the front right: more contrast (studio_small_03)
-  octabox: { hdr: 'octabox', env: 0.16, key: { color: '#ffffff', power: 0.95, aim: [KEY_BEARING, 44] } },
-  // a pale room with two tall strip lights and a small octabox: long clean reflections (monochrome_studio_02)
-  strips: { hdr: 'strips', env: 1.45, key: { color: '#fff8f0', power: 1.3, aim: [KEY_BEARING, 50] } },
+  // a dark studio with one bare lamp high behind and a large octabox filling from the front right: more contrast
+  // (studio_small_03). The room is turned up far enough for the metal body, which shows mostly what it reflects, to stay pale
+  octabox: { hdr: 'octabox', env: 0.3, key: { color: '#ffffff', power: 0.62, aim: [KEY_BEARING, 44] } },
   // Eleveight's published Rim scene (y3 / scene-data), in picture coordinates.
   // The warm strip and cool rim are behind the subject on the left.
   // Reduce amber (17.5) and raise the fill (0.342) and room (0.172) for legible plastic caps.
@@ -1184,7 +1179,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       if (!c?.board) return
       renderer.getDrawingBufferSize(size)
       lens = camera
-      if (c.rig.lamps && c.hung) {
+      if (c.hung) {
+        // A board that hangs in the air is seen through a parallel lens, under every lighting.
         // Match the framing at OrbitControls' target, including wheel zoom and pan.
         const half = camera.position.distanceTo(controls.target) * Math.tan(camera.fov * Math.PI / 360)
         parallel.position.copy(camera.position)
@@ -1405,7 +1401,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
   useEffect(() => {
     const c = ctx.current
     if (!c) return
-    const id = lighting in RIGS ? lighting : 'studio' // an older proposal may name a lighting that is gone
+    const id = lighting in RIGS ? lighting : 'area' // an older proposal may name a lighting that is gone
     const rig = RIGS[id]
     const use = (env: THREE.Texture) => {
       c.rig = rig

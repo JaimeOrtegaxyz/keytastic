@@ -87,7 +87,7 @@ export async function decodeKit(code: string): Promise<Shared> {
     focus: str(raw.f, 40) || 'tkl',
     ...(raw.d ? { backdrop: hex(raw.d, '#dae0e7') } : {}),
     ...(raw.s && ['wood', 'steel', 'concrete'].includes(raw.s) ? { surface: raw.s } : {}),
-    ...(raw.l && ['studio', 'highkey', 'octabox', 'strips', 'area'].includes(raw.l) ? { lighting: raw.l } : {}),
+    ...(raw.l && ['area', 'studio', 'octabox'].includes(raw.l) ? { lighting: raw.l } : {}),
     ...(raw.g && LEGEND_STYLES.some((s) => s.id === raw.g) ? { legendStyle: raw.g } : {}),
     ...(raw.m && (raw.m === 'none' || MAKERS.some((m) => m.id === raw.m)) ? { maker: raw.m } : {}),
   }

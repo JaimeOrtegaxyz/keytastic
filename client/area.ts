@@ -143,7 +143,11 @@ const daylight = /* glsl */ `
 `
 
 const deckReturn = /* glsl */ `
-  #if NUM_RECT_AREA_LIGHTS > 0
+  #if NUM_RECT_AREA_LIGHTS == 0
+    // a rig without lamps has no visibility pass: its caps are taken as lit all over
+    float cone = clamp(1.65*material.roughness*material.roughness,.028,.88);
+    float keyVisibility = 1.;
+  #endif
     // Project the reflected ray from the metal towards the cap shoulders.
     // A rougher reflection covers a wider patch of the plan.
     if (well > .5) {
@@ -162,8 +166,7 @@ const deckReturn = /* glsl */ `
       radiance = mix(radiance,key.rgb*(.1+.26*keyVisibility),.76*cover);
       reflectedLight.directSpecular *= 1.-.65*cover;
       iblIrradiance += key.rgb*(.21*cover);
-    }
-  #endif`
+    }`
 
 const indirect = /* glsl */ `
   #include <lights_fragment_maps>
@@ -196,9 +199,9 @@ function metalField() {
   return t
 }
 
+// The body's finish belongs to the metal, not to a lighting: every rig shows it.
 const finish = /* glsl */ `
   #include <normal_fragment_maps>
-  #if NUM_RECT_AREA_LIGHTS > 0
     vec3 local = normalize(normal * grainBasis);
     vec3 weights = pow(abs(local),vec3(4.));
     weights /= dot(weights,vec3(1.));
@@ -217,8 +220,7 @@ const finish = /* glsl */ `
     float edge = smoothstep(.221,.25,grainPoint.y)*(1.-smoothstep(.261,.27,grainPoint.y))*(1.-well);
     roughnessFactor = mix(roughnessFactor,.177,edge);
     metalnessFactor = mix(metalnessFactor,.985,edge);
-    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.88),edge*.84);
-  #endif`
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.88),edge*.84);`
 
 type Shader = THREE.WebGLProgramParametersWithUniforms
 
