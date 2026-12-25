@@ -1,13 +1,31 @@
-# Keytastic
+<p align="center">
+  <img alt="Keytastic" src="logo/keytastic-raised.svg#gh-light-mode-only" width="560">
+  <img alt="Keytastic" src="logo/keytastic-raised-dark.svg#gh-dark-mode-only" width="560">
+</p>
 
-Ideation tool for "picture" keycap sets: sets whose differently coloured keycaps form an abstract image (a face, a fruit, an object) when seen from above.
+<p align="center">
+  <b>A box of crayons for mechanical keyboards.</b><br>
+  Prompted into existence by Jaime Ortega.
+</p>
+
+Keytastic is for "picture" keycap sets: sets whose differently coloured keycaps form an image (a face, a fruit, an object) when seen from above. Describe an idea or drop a picture and it drafts a set; then repaint it key by key, see it on any layout, and turn it around in 3D.
+
+![The gallery, with the Seed Smile set in hand](docs/home.png)
+
+![The editor: colours, add-on kits, the board to paint on](docs/editor.png)
+
+![The same set in 3D](docs/3d.png)
+
+## Run it
 
 ```bash
 npm install
 npm run dev        # http://localhost:4747
 ```
 
-Generation runs through the local Claude Code CLI (`claude -p`) on your subscription; there is no API key.
+Needs Node 20.19 or newer. It is a single-user app that runs on your own machine: everything you make is saved under `data/`, which is not part of the repo.
+
+Generation runs through the local [Claude Code](https://claude.com/claude-code) CLI (`claude -p`) on your subscription; there is no API key. Without the CLI the editor still works, on blank kits. The daily scout uses launchd, so that part is macOS only.
 
 ## How it thinks
 
@@ -36,3 +54,17 @@ Logs: `data/logs/`.
 npx tsx scripts/gen.ts "a sleepy frog" 3            # generate from the CLI
 npx tsx scripts/render.ts out.png tkl,60 data/proposals/<id>.json
 ```
+
+
+## Credits and license
+
+Keytastic is released under the [MIT license](LICENSE).
+
+It ships a few things made by others, under their own terms:
+
+- Legend fonts: Open Gorton and Open Cherry by dakotafelder, MIT (`client/public/fonts`).
+- 3D parts for split boards: converted from the STEP models in [foostan/kbd](https://github.com/foostan/kbd), MIT (`client/public/parts`).
+- Surfaces and the Octabox lighting: wood and the studio panorama from Poly Haven, steel and concrete from ambientCG, all CC0.
+- Icons: Material Symbols, Apache-2.0.
+
+GMK and Signature Plastics are named only to say whose stock colours a palette can be matched to; the colour values are readings of physical samples, and Keytastic is not affiliated with either.
