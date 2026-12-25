@@ -1315,6 +1315,15 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       dot.hidden = !on || at.z > 1
     }
 
+    // The view never goes inside the board. Panning moves what the camera circles, so zooming in could otherwise carry
+    // it in among the keys, where the near edge of the picture cuts them open.
+    controls.addEventListener('change', () => {
+      const c = ctx.current
+      const room = c?.board?.userData.room as THREE.Box3 | undefined
+      if (!c || !room || !room.containsPoint(camera.position)) return
+      const out = new THREE.Ray(camera.position.clone(), camera.position.clone().sub(controls.target).normalize()).intersectBox(room, new THREE.Vector3())
+      if (out) camera.position.copy(out)
+    })
     controls.addEventListener('change', invalidate)
     renderer.domElement.addEventListener('webglcontextrestored', invalidate)
     let drawn = false
@@ -1394,6 +1403,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     }
     c.board = buildBoard(c.area, kit, layoutId, legends)
     c.scene.add(c.board)
+    // the space the camera keeps out of: the board, and enough around it that nothing comes nearer than the picture's near edge
+    c.board.userData.room = new THREE.Box3().setFromObject(c.board).expandByScalar(0.35)
     const [W, D] = c.board.userData.size as [number, number]
     frame(c, layoutId, side)
     aim(c)
