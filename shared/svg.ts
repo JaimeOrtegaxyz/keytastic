@@ -208,8 +208,44 @@ const SHARED_DEFS =
   `<feColorMatrix in="t" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1.1 0 0 0 .55" result="l"/>` +
   `<feMerge><feMergeNode in="d"/><feMergeNode in="l"/></feMerge></filter>`
 
-/** The outlines of a case that is not a rectangle, as one path from the drawing's corner. */
-const casePath = (cases: NonNullable<Layout['cases']>) => cases.map((c) => `M${c.map(([x, y]) => `${n(x * U + PAD)} ${n(y * U + PAD)}`).join('L')}z`).join('')
+/** Outlines given in key units, as one path from the drawing's corner. */
+const outlinePath = (rings: [number, number][][]) => rings.map((c) => `M${c.map(([x, y]) => `${n(x * U + PAD)} ${n(y * U + PAD)}`).join('L')}z`).join('')
+
+/**
+ * What stands on a split's circuit board, seen from above, as the 3D view shows it (client/Board3D.tsx): the
+ * controller's flat back with its two rows of solder joints, the display over it, the jack, the reset button and
+ * the screws in the plate. A part that hangs under the board is not seen from here. Sizes are the parts' own, in mm.
+ */
+function fittingsSVG(parts: NonNullable<Layout['parts']>): string {
+  const mm = U / 19.05, out: string[] = []
+  const at = (v: number) => v * U + PAD
+  // a box w by h mm whose centre is dx, dy mm from (x, y)
+  const box = (x: number, y: number, dx: number, dy: number, w: number, h: number, fill: string, rx = 0.5, more = '') =>
+    `<rect x="${n(at(x) + (dx - w / 2) * mm)}" y="${n(at(y) + (dy - h / 2) * mm)}" width="${n(w * mm)}" height="${n(h * mm)}" rx="${n(rx * mm)}" fill="${fill}"${more}/>`
+  const dot = (x: number, y: number, dx: number, dy: number, r: number, fill: string, more = '') => `<circle cx="${n(at(x) + dx * mm)}" cy="${n(at(y) + dy * mm)}" r="${n(r * mm)}" fill="${fill}"${more}/>`
+  const board = '#16213f', black = '#17181b', silver = '#c4c7cc', gold = '#c9a24a'
+  for (const [x, y] of parts.posts) out.push(dot(x, y, 0, 0, 1.75, silver, ' stroke="#00000055" stroke-width="1"'), dot(x, y, 0, 0, 0.7, '#6f7378'))
+  for (const [x, y] of parts.resets) out.push(box(x, y, 0, 0, 3, 5, silver, 0.4), dot(x, y, 0, 0, 0.9, black))
+  for (const j of parts.jacks) {
+    if (j.under) continue
+    const along = j.dx !== 0
+    out.push(box(j.x, j.y, j.dx * -1, j.dy * -1, along ? 2 : 5, along ? 5 : 2, black, 0.8))
+    out.push(box(j.x, j.y, j.dx * 6, j.dy * 6, along ? 12 : 6, along ? 6 : 12, black, 0.6))
+    for (const d of [3.2, 5.7, 9]) out.push(box(j.x, j.y, j.dx * d + (along ? 0 : j.dy * -1.2), j.dy * d + (along ? j.dx * 1.2 : 0), along ? 1.8 : 1.5, along ? 1.5 : 1.8, '#a9acb1', 0.1))
+  }
+  for (const c of parts.controllers) {
+    out.push(box(c.x, c.y, 1, 1.6, 17.8, 33, '#000', 0.6, ' fill-opacity=".3"'), box(c.x, c.y, 0, -17.3, 7.5, 1.8, silver, 0.3), box(c.x, c.y, 0, 0, 17.8, 33, board, 0.6))
+    for (const side of [-7.62, 7.62]) for (let i = 0; i < 12; i++) out.push(dot(c.x, c.y, side, -13.97 + i * 2.54, 0.8, silver))
+  }
+  for (const d of parts.screens) {
+    // the header is at (x, y); the module runs 36.5 mm up the board from it, and its glass covers the far 30 mm
+    out.push(box(d.x, d.y, 1.4, -15.6, 12.1, 37.9, '#000', 0.5, ' fill-opacity=".34"'), box(d.x, d.y, 0, -17.55, 12.1, 37.9, board, 0.5))
+    out.push(box(d.x, d.y, 0, -21.45, 12.1, 30.1, '#07080b', 0.3), box(d.x, d.y, 0, -21.45, 11.3, 27.5, '#020203', 0.2), box(d.x, d.y, -2.6, -21.45, 2.2, 27.5, '#fff', 0.2, ' fill-opacity=".05"'))
+    out.push(box(d.x, d.y, 3.81, 0, 1.9, 1.9, gold, 0.1))
+    for (const dx of [-3.81, -1.27, 1.27, 3.81]) out.push(dot(d.x, d.y, dx, 0, 0.75, silver))
+  }
+  return out.join('')
+}
 
 /** Pixel size of a rendered layout. */
 export function svgSize(layoutId: string, o: SvgOpts = {}): { width: number; height: number } {
@@ -290,11 +326,14 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   out.push(`<g transform="translate(${m} ${m + titleH})">`)
   if (on('under') && o.showCase !== false) {
     // the case's own shadow on the desk, its chamfered edge, then its top surface
-    if (layout.cases) {
-      const d = casePath(layout.cases)
-      if (full) out.push(`<path d="${d}" transform="translate(0 15)" fill="#000" fill-opacity=".36" filter="url(#softer)"/>`)
-      out.push(`<clipPath id="body-${layout.id}"><path d="${d}"/></clipPath><path d="${d}" fill="url(#${cg})"/>`)
-      out.push(`<path d="${d}" fill="none" stroke="${shade(caseHex, -0.2)}" stroke-width="9" clip-path="url(#body-${layout.id})"/><path d="${d}" fill="none" stroke="url(#rim)" stroke-width="3"/>`)
+    if (layout.cases && layout.parts) {
+      // a split has no case: its circuit board, dark, on a bottom plate with the same outline, then the switch
+      // plate in the kit's colour, cut back where the controller and the display stand on the board
+      const under = outlinePath(layout.parts.unders), d = outlinePath(layout.parts.plates)
+      if (full) out.push(`<path d="${under}" transform="translate(0 10)" fill="#000" fill-opacity=".36" filter="url(#softer)"/>`)
+      out.push(`<path d="${under}" fill="${shade(caseHex, -0.86)}"/>`)
+      out.push(`<path d="${d}" transform="translate(1 3)" fill="#000" fill-opacity=".3"/><path d="${d}" fill="url(#${cg})" stroke="${shade(caseHex, -0.22)}" stroke-width="1.5"/>`)
+      out.push(fittingsSVG(layout.parts))
       for (const k of layout.knobs ?? []) {
         const at = `cx="${n(k.x * U + PAD)}" cy="${n(k.y * U + PAD)}"`
         out.push(`<circle ${at} r="${n(k.r * U + 3)}" transform="translate(1.5 7)" fill="#000" fill-opacity=".35"/><circle ${at} r="${n(k.r * U)}" fill="${shade(caseHex, -0.35)}"/><circle ${at} r="${n(k.r * U - 5)}" fill="url(#${cg})" stroke="${shade(caseHex, 0.18)}" stroke-width="1.4"/>`)
@@ -307,7 +346,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
     }
   }
   out.push(`<g transform="translate(${PAD} ${PAD})">`)
-  if (on('under') && o.showCase !== false) {
+  if (on('under') && o.showCase !== false && !layout.cases) {
     // the well cut into the case: a lit chamfer on its lower-right lip, then the dark plate
     out.push(all(WELL, shade(caseHex, 0.25), 1.4, 2, 4))
     out.push(all(WELL, shade(caseHex, -0.3), -1, -1.4, 4))
@@ -328,7 +367,7 @@ export function renderSVG(p: KitState, layoutId: string, o: SvgOpts = {}): strin
   }
   out.push('</g>')
   // grain is noise over a whole rectangle, so on a split it has to be cut to the halves
-  if (on('over') && full && o.showCase !== false) out.push(`${layout.cases ? `<clipPath id="bodies-${layout.id}"><path d="${casePath(layout.cases)}"/></clipPath>` : ''}<rect${layout.cases ? ' clip-path="url(#bodies-${layout.id})"' : ''} width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
+  if (on('over') && full && o.showCase !== false) out.push(`${layout.parts ? `<clipPath id="bodies-${layout.id}"><path d="${outlinePath(layout.parts.plates)}"/></clipPath>` : ''}<rect${layout.cases ? ' clip-path="url(#bodies-${layout.id})"' : ''} width="${n(cw)}" height="${n(ch)}" rx="26" filter="url(#grain)" opacity=".22" pointer-events="none"/>`)
   out.push('</g></svg>')
   return out.join('')
 }
