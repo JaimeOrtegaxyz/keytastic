@@ -2,6 +2,8 @@
   "name": "keytastic",
   "private": true,
   "version": "0.1.0",
+  "description": "A box of crayons for mechanical keyboards: design keycap sets from an idea or a picture.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "tsx server/index.ts",
