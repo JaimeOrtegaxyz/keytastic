@@ -615,7 +615,26 @@ details[open] > summary[data-tip]::after { display: none; }
 .hint { margin: 0; min-height: 18px; text-align: center; font-size: 12.5px; font-weight: 500; line-height: 18px; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hint b { font-weight: 700; }
 
-@container (max-width: 819px) { .seg .more { display: none; } }
+@container (max-width: 859px) { .seg .more { display: none; } }
+/* The controls under the board keep to the stage. In a narrower column the paint tools tighten; where even that is
+   not enough, or the 3D view's focus has added its slider, the middle group takes a row of its own under the view
+   switch and the legends. */
+@container (max-width: 789px) {
+  .stage-tools .dock { padding: 5px; }
+  .stage-tools .dock button { width: 36px; height: 36px; }
+  .stage-tools .dock .sep { margin: 0 4px; }
+  .stage-tools .seg button { padding: 0 11px; }
+}
+@container (max-width: 707px) {
+  .stage-tools { grid-template-columns: 1fr auto; }
+  .stage-tools > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .stage-tools > :last-child { grid-column: 2; grid-row: 1; }
+}
+@container (max-width: 918px) {
+  .stage-tools:has(.scene-tools > :nth-child(3)) { grid-template-columns: 1fr auto; }
+  .stage-tools:has(.scene-tools > :nth-child(3)) > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
+  .stage-tools:has(.scene-tools > :nth-child(3)) > :last-child { grid-column: 2; grid-row: 1; }
+}
 
 /* right rail */
 .src-img { display: block; width: 100%; max-height: min(26vh, 240px); object-fit: cover; border-radius: 18px; margin-bottom: 14px; }
