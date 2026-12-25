@@ -1,12 +1,27 @@
-/* Keytastic. Grey canvas, heavy tight grotesk, black round controls; all colour comes from the sets themselves. */
+/* Keytastic. The editor: grey canvas, heavy tight grotesk, black round controls. The landing and the top bar: white,
+   small and typed, so the logo is the only loud thing on them. Colour belongs to two things: the sets, and the
+   logo. The interface itself speaks in ink: what is new or counted is black, like everything else it says. The logo's
+   six colours leave the logo for one moment only, while a kit is being made (.dot.live). Its red is kept for trouble:
+   an error, or the press that deletes. */
 :root {
   --canvas: #e4e8ee;
   --ink: #0a0c10;
   --grey: #9ca3ad;
   --mid: #6c747e;
   --line: rgba(10, 12, 16, 0.12);
-  --hot: #e5502e;
-  --bar: 64px; /* top bar height; the editor fills the rest of the window */
+  /* the logo's stripes, top to bottom */
+  --k-red: #d61424;
+  --k-orange: #f05910;
+  --k-yellow: #e2ea09;
+  --k-green: #02a04f;
+  --k-blue: #0168d8;
+  --k-violet: #7d18a1;
+  --alarm: var(--k-red); /* something is wrong, or is about to be deleted. Nothing else is red */
+  --bar: 68px; /* top bar height; the editor fills the rest of the window */
+  /* the landing and the top bar: what is typed, and the pale tray things lie in */
+  --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --tray: #f5f6f9;
+  --tray-border: #e2e5ec;
   /* motion. arrive: no overshoot, for anything with a corner or a fit. lift: a little, for things that pop or swell.
      spring: widths and positions. count: digits. */
   --arrive: cubic-bezier(0.22, 1, 0.36, 1);
@@ -34,7 +49,7 @@ button:disabled { cursor: default; }
 .spacer { flex: 1; }
 .dim { color: var(--grey); }
 .small { font-size: 12.5px; line-height: 1.4; }
-.err { color: var(--hot); font-weight: 700; font-size: 13px; }
+.err { color: var(--alarm); font-weight: 700; font-size: 13px; }
 .icon { display: block; flex: none; }
 .empty { padding: 90px 20px; text-align: center; color: var(--grey); font-weight: 700; font-size: 20px; letter-spacing: -0.03em; }
 .empty a { color: var(--ink); }
@@ -52,7 +67,7 @@ h3 .dim { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-ove
 .circle.solid:hover:not(:disabled) { transform: scale(1.06); }
 .circle.dashed { border: 1.5px dashed color-mix(in srgb, currentColor 42%, transparent); }
 .circle.dashed:hover:not(:disabled) { border-style: solid; border-color: currentColor; }
-.circle.danger:hover { color: var(--hot); }
+.circle.danger:hover { color: var(--alarm); }
 .circle:active:not(:disabled) { transform: scale(0.93); }
 .circle:disabled { opacity: 0.22; }
 .textbtn { background: none; border: 0; padding: 0; font-weight: 700; letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -66,10 +81,13 @@ h3 .dim { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-ove
 @keyframes open-left { from { opacity: 0; clip-path: inset(0 0 70% 60% round 20px); } to { opacity: 1; clip-path: inset(0 round 20px); } }
 @keyframes row-in { from { opacity: 0; transform: translateY(-5px); } }
 .x { background: none; border: 0; color: var(--grey); padding: 3px; display: grid; }
-.x:hover { color: var(--hot); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hot); display: inline-block; flex: none; }
-.dot.live { animation: pulse 0.9s infinite alternate; }
-@keyframes pulse { to { opacity: 0.2; } }
+.x:hover { color: var(--alarm); }
+/* a dot marks what is new, in ink. While something is being made it runs through the logo's colours */
+.dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; flex: none; }
+.dot.live { animation: making 2.4s linear infinite, pulse 0.9s ease-in-out infinite alternate; }
+@keyframes making { 0%, 100% { background: var(--k-red); } 16.7% { background: var(--k-orange); } 33.3% { background: var(--k-yellow); } 50% { background: var(--k-green); } 66.7% { background: var(--k-blue); } 83.3% { background: var(--k-violet); } }
+@keyframes pulse { to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .dot.live { animation: none; } }
 .num { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 99px; display: inline-grid; place-items: center; flex: none; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; background: color-mix(in srgb, currentColor 14%, transparent); }
 .flag { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; background: color-mix(in srgb, currentColor 12%, transparent); }
 kbd { font: inherit; font-size: 11px; font-weight: 700; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; background: color-mix(in srgb, currentColor 12%, transparent); }
@@ -184,98 +202,190 @@ details[open] > summary[data-tip]::after { display: none; }
 @keyframes key-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .wave .key, .stage.busy .board .key, .fresh .key { animation: none; }
-  .roll-col, .bar, .card { transition: none; }
+  .roll-col, .bar { transition: none; }
 }
 
 /* ---------- top bar ---------- */
-.topbar { display: flex; align-items: center; gap: 30px; height: var(--bar); padding: 0 32px; }
-.wordmark { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -0.045em; text-decoration: none; }
-.mark { display: inline-grid; grid-template-columns: repeat(2, 8px); gap: 2px; }
-.mark i { height: 8px; border-radius: 2.5px; background: var(--ink); }
-.mark i:nth-child(2) { background: var(--hot); }
-.topbar nav { display: flex; gap: 18px; }
-.topbar nav a { font-weight: 700; font-size: 20px; letter-spacing: -0.045em; text-decoration: none; color: var(--grey); }
-.topbar nav a.on, .topbar nav a:hover { color: var(--ink); }
-.topbar sup { font-size: 11px; letter-spacing: 0; color: var(--hot); margin-left: 3px; }
-.working { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -0.02em; text-decoration: none; }
+/* The bar is one space across the window, and the logo stands alone in its middle with the same weight either side of
+   it: the gallery and what it is doing on the left; a new kit and the settings on the right. All of it is small and
+   typed, so the logo is the only loud thing in it. */
+.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; height: var(--bar); padding: 0 28px; font-family: var(--mono); font-size: 12px; }
+.bar-start, .bar-end { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+.bar-end { justify-self: end; }
+.wordmark { display: block; padding: 4px 16px; }
+.wordmark img { display: block; height: 44px; width: auto; }
+.bar-item { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 99px; background: none; font-weight: 500; color: var(--mid); text-decoration: none; white-space: nowrap; transition: background-color 0.13s, color 0.13s, border-color 0.13s; }
+.bar-item:hover { background: var(--tray); color: var(--ink); }
+.bar-item.on { color: var(--ink); font-weight: 600; }
+.bar-item.here { padding-left: 4px; }
+.bar-item.here:hover { background: none; }
+.bar-item.outlined { border-color: var(--tray-border); background: #fff; color: var(--ink); }
+.bar-item.outlined:hover { border-color: var(--ink); background: var(--tray); }
+/* how many kits have not been looked at yet */
+.bar-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid var(--tray-border); border-radius: 99px; background: var(--tray); color: var(--mid); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.working { display: flex; align-items: center; gap: 8px; margin-left: 6px; font-weight: 500; text-decoration: none; }
 
 /* ---------- gallery ---------- */
-.gallery { max-width: 1680px; margin: 0 auto; padding: 14px 32px 90px; }
-.composer { background: #fff; border-radius: 30px; padding: 26px 28px 20px; outline: 2px dashed transparent; outline-offset: -8px; transition: outline-color 0.15s; }
-.composer.over { outline-color: var(--ink); }
-.composer textarea { display: block; width: 100%; border: 0; outline: 0; resize: none; background: none; font-size: clamp(22px, 2.4vw, 32px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.12; padding: 0 0 0.08em; }
-.composer textarea::placeholder { color: #bcc3cc; }
-.composer-row { display: flex; align-items: center; gap: 16px; min-width: 0; margin-top: 14px; }
-.sentence { display: inline-flex; align-items: center; gap: 10px; flex: none; color: var(--grey); font-weight: 700; font-size: 15px; letter-spacing: -0.02em; white-space: nowrap; }
-.attached { position: relative; display: inline-block; flex: none; }
-.attached img { width: 60px; height: 60px; object-fit: cover; border-radius: 16px; display: block; }
-.attached .circle { position: absolute; top: -9px; right: -9px; }
-/* a few starting points, on the same line as the controls; they run off under a soft edge when the window is narrow */
-.ideas { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 18px; height: 32px; margin-left: 6px; padding-left: 22px; overflow: hidden; border-left: 1px solid var(--line); font-weight: 700; letter-spacing: -0.02em; color: var(--grey); white-space: nowrap; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
-.ideas span { color: var(--ink); }
-.ideas button { flex: none; background: none; border: 0; padding: 0; font-weight: 700; color: var(--grey); letter-spacing: -0.02em; transition: color 0.15s; }
-.ideas button:hover { color: var(--ink); }
-
-.filters { display: flex; align-items: center; gap: 22px; margin: 44px 0 0; flex-wrap: wrap; }
-.tabs { display: flex; gap: 22px; flex-wrap: wrap; }
-.tabs button { background: none; border: 0; padding: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.05em; color: var(--grey); transition: color 0.15s; }
-.tabs button.on, .tabs button:hover { color: var(--ink); }
-.tabs sup { font-size: 12px; letter-spacing: 0; margin-left: 3px; }
-/* the picker stays at the top of the window while the cards scroll under it */
-.layouts-wrap.pinned { position: sticky; top: 0; z-index: 20; margin: 0 -32px; padding: 14px 32px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
-.day { display: flex; align-items: baseline; gap: 6px; font-size: 20px; margin: 30px 0 14px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; }
-
-/* a proposal as a poster. --bg and --on are set inline */
-/* every card is as tall as the next whatever is on it, so one that is drawn late moves nothing */
-.card { position: relative; display: flex; flex-direction: column; height: 384px; border-radius: 30px; padding: 18px 22px 20px; background: var(--bg); color: var(--on); text-decoration: none; transition: transform 0.7s var(--arrive); }
-/* pointed at, it grows a touch and settles, with no lift and no bounce */
-.card:hover { transform: scale(1.02); }
-.card-top { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.flag.icon { padding: 5px 8px; }
-/* its actions are folded into the corner and come out one after another when the card is pointed at */
-.card-acts { position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 6px; }
-.card-act { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 99px; color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
-.card-acts > * { opacity: 0; transform: translate(calc(var(--k, 0) * 18px + 8px), -8px) scale(0.5); transition: transform 0.42s var(--lift) calc(var(--k, 0) * 50ms), opacity 0.16s calc(var(--k, 0) * 50ms), background 0.15s, color 0.15s, padding 0.38s var(--spring); }
-.card-acts > :nth-last-child(2) { --k: 1; }
-.card:hover .card-acts > *, .card-acts > .keep, .card-acts > .armed, .card-acts > :focus-visible { opacity: 1; transform: none; }
-.card-acts > :hover { background: color-mix(in srgb, currentColor 22%, transparent); }
-.card-act.keep { background: var(--on); color: var(--bg); }
-.confirm.card-act { display: inline-flex; width: auto; min-width: 36px; height: 36px; padding: 0 10px; border: 0; }
-.confirm.card-act.armed { padding: 0 13px 0 10px; background: var(--on); color: var(--bg); }
-.card-art { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 20px 0; }
+/* One window with nothing under the fold, on white. On the left the collection, a page at a time, in a tray under its
+   folder tabs. On the right the kit in hand: one sheet in the kit's own colour. Everything is typed in one face and
+   kept small, so the logo above is the only loud thing and the kits are the only colour. */
+.app.on-gallery { --ink: #191426; --mid: #605a6e; --grey: #9792a4; --dissolve: 170ms; display: grid; grid-template-columns: clamp(460px, 43vw, 680px) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); column-gap: 24px; height: 100dvh; min-height: 660px; padding: 0 26px 18px 28px; overflow: hidden; background: #fff; color: var(--ink); font-family: var(--mono); font-size: 12.5px; }
+.app.on-gallery .topbar { grid-column: 1 / -1; padding: 0 2px 0 0; }
+/* the round controls, at this page's size. Nothing grows under the pointer */
+.app.on-gallery .circle { width: 34px; height: 34px; }
+.app.on-gallery .circle.dashed { border-color: rgba(25, 20, 38, 0.28); }
+.app.on-gallery .circle.dashed:hover:not(:disabled) { border-color: var(--ink); background: rgba(25, 20, 38, 0.04); }
+.app.on-gallery .circle.solid:hover:not(:disabled) { transform: none; background: #2d2345; }
 .thumb { width: 100%; }
 .thumb svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 .thumb .key { transition: opacity 0.18s; }
-.card-art .thumb svg { max-height: 150px; width: auto; filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.22)); }
-/* the padding keeps descenders inside the clip */
-.card-foot b { display: block; padding-bottom: 0.14em; margin-bottom: -0.14em; font-size: 34px; line-height: 0.95; letter-spacing: -0.055em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card-foot p { margin: 9px 0 14px; font-size: 12.5px; font-weight: 500; line-height: 1.35; opacity: 0.66; min-height: 2.7em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* what the kit is made of: one segment per colour, as wide as its share of the caps. Point at one to light it */
-.strip-row { display: flex; flex-direction: column; gap: 9px; min-height: 28px; }
-.strip { display: flex; gap: 2px; height: 8px; }
-.strip i { position: relative; min-width: 5px; border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); transition: opacity 0.16s, transform 0.42s var(--lift); }
-.strip i::before { content: ''; position: absolute; inset: -7px 0; }
-.strip i:hover { transform: scaleY(1.75); }
-.strip i.off { opacity: 0.28; }
-.strip-row > span { font-size: 11px; font-weight: 700; line-height: 1; opacity: 0.62; white-space: nowrap; }
-/* a changing list (Flip): the copies of what just left sit under the cards that are moving in */
+/* a changing list (Flip): the copies of what just left sit under the ones that are moving in */
 .flip { position: relative; }
 .flip-ghosts { position: absolute; inset: 0; pointer-events: none; }
-.card.fresh { animation: card-in 0.5s var(--lift) backwards; }
-@keyframes card-in { from { opacity: 0; transform: scale(0.96); } }
 
+/* left: the collection */
+.g-index { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-top: 4px; }
+.g-top { position: relative; flex: none; }
+.g-top > div:first-child { transition: opacity var(--dissolve); }
+/* the idea box lies in the page like the tray does, and comes forward when it is being written in */
+.g-line { display: flex; align-items: center; gap: 8px; height: 48px; margin-bottom: 12px; padding: 0 6px 0 16px; border: 1.5px solid transparent; border-radius: 14px; background: var(--tray); transition: background-color 0.14s, border-color 0.14s; }
+.g-line:focus-within, .g-line.over { border-color: var(--ink); background: #fff; }
+.g-line > input:not([type]) { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; padding: 0; font-size: 12.5px; }
+.g-line > input::placeholder { color: var(--grey); }
+.g-line .err { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; }
+.g-make { flex: none; display: inline-flex; animation: fade-in 0.2s ease-out backwards; }
+.g-make .stepper { gap: 3px; height: 28px; padding: 0 5px; border-radius: 99px; background: #e8eaf1; }
+.g-make .stepper .circle { width: 20px; height: 20px; border: 0; background: #fff; }
+.g-make .stepper .icon { width: 12px; height: 12px; }
+.g-make .stepper-n { min-width: 1.5em; font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+.g-attached { position: relative; flex: none; display: inline-block; }
+.g-attached img { display: block; width: 34px; height: 34px; object-fit: cover; border-radius: 9px; }
+.g-attached .circle { position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; }
+/* The filters are the tabs of a folder, and the wall stands in the folder they open. The open tab is part of it. */
+.g-head { position: relative; z-index: 2; display: flex; align-items: flex-end; gap: 4px; padding-right: 2px; }
+.g-tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 3px; }
+.g-tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 clamp(9px, 0.88vw, 13px); border: 1px solid transparent; border-bottom: 0; border-radius: 11px 11px 0 0; background: none; color: var(--mid); font-size: 11.75px; font-weight: 500; white-space: nowrap; transition: color 0.13s, background-color 0.13s; }
+.g-tab:hover { background: color-mix(in srgb, var(--tray) 72%, transparent); color: var(--ink); }
+.g-tab.on { margin-bottom: -1px; padding-bottom: 1px; border-color: var(--tray-border); background: var(--tray); color: var(--ink); font-weight: 600; }
+.g-tab > span { font-size: 10.5px; font-weight: 400; opacity: 0.5; }
+.g-tab.on > span { opacity: 0.72; }
+.g-head > .circle { margin-bottom: 4px; }
+/* Searching is a state of the whole top of the column. One white panel stands where the idea box and the tabs were,
+   exactly as tall as they are, so the cards below never move. It fades in over them, and they stay whole beneath it. */
+.g-top.searching > div:first-child { opacity: 0; }
+.g-find { position: absolute; inset: 0 0 8px; z-index: 4; display: flex; flex-direction: column; justify-content: space-between; border: 1.5px solid var(--ink); border-radius: 16px; background: #fff; opacity: 0; pointer-events: none; transition: opacity var(--dissolve); }
+.g-top.searching .g-find { opacity: 1; pointer-events: auto; }
+.g-find-line { flex: none; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 7px 0 16px; cursor: text; }
+.g-find input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; padding: 0; font-size: 12.5px; }
+.g-find input::placeholder { color: var(--grey); }
+.g-find .circle { width: 30px; height: 30px; }
+.g-hues { --dot: 19px; display: flex; align-items: center; gap: 8px; padding: 0 16px 11px; overflow: hidden; }
+.g-hues button { flex: none; width: var(--dot); height: var(--dot); padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(25, 20, 38, 0.16); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 0.12s; }
+.g-hues button:hover { outline-color: rgba(25, 20, 38, 0.3); }
+.g-hues button.on { outline-color: var(--ink); }
+
+.g-folder { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--tray-border); border-radius: 0 16px 16px 16px; background: var(--tray); transition: border-top-left-radius 0.14s; }
+.g-folder.round { border-top-left-radius: 16px; }
+.g-wall { flex: 1; min-height: 0; }
+.g-tiles { display: grid; grid-template-columns: repeat(var(--cols), var(--w)); grid-auto-rows: var(--h); gap: var(--gap); }
+/* A kit has one ground on this page (--ground, set inline): the card on the wall and the kit in hand are the same
+   thing at two sizes. A page comes in card by card: the one place on this screen where things arrive. Nothing rises
+   under the pointer. */
+.g-t { position: relative; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid rgba(25, 20, 38, 0.06); border-radius: 12px; outline: 2px solid transparent; outline-offset: 2px; background: var(--ground); color: var(--ink); text-decoration: none; transition: outline-color 0.1s, border-color 0.1s; animation: g-enter 0.3s var(--arrive) backwards; animation-delay: calc(var(--i) * 14ms); }
+@keyframes g-enter { from { opacity: 0; transform: translateX(calc(var(--dir, 0) * 10px)); } }
+.g-t:hover { border-color: rgba(25, 20, 38, 0.24); }
+.g-t.on { border-color: transparent; outline-color: var(--ink); }
+.g-t-head { flex: none; display: flex; align-items: center; gap: 6px; height: 12px; }
+/* the kit's colours as one small bar, for telling kits apart at a glance */
+.g-pal { display: inline-flex; height: 5px; border: 0.5px solid rgba(25, 20, 38, 0.14); border-radius: 99px; overflow: hidden; }
+.g-pal i { display: block; width: 9px; height: 100%; }
+.g-t-head em { margin-left: auto; font-style: normal; font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.48; }
+.g-art { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 2px 2px 4px; }
+.g-art .thumb { width: auto; }
+.g-art .thumb svg { width: var(--aw); height: var(--ah); max-width: none; filter: drop-shadow(0 4px 5px rgba(25, 20, 38, 0.15)); }
+.g-t-name { flex: none; display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; }
+.g-t-name span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-t-name .dot { width: 5px; height: 5px; }
+.g-tiles.big .g-t { padding: 12px 14px; border-radius: 14px; }
+.g-tiles.big .g-t-name { font-size: 12.5px; }
 /* work in progress, as the cards it is about to become */
-.card.pending { --bg: rgba(10, 12, 16, 0.06); --on: var(--ink); cursor: pointer; }
-.card.pending:hover { transform: none; }
-.card.pending .card-art .thumb svg { filter: none; }
-.card.pending .card-foot b { font-size: 26px; line-height: 1.05; }
-.card.pending.error { --bg: #fff; }
-.card.pending.error .card-art { opacity: 0.35; }
-.card.pending .dot { background: var(--ink); }
-.card.pending.error .dot { background: var(--hot); }
-.card-time { font-size: 20px; font-weight: 700; letter-spacing: -0.045em; line-height: 1; }
-.job-log { margin: 14px 0 0; padding: 16px 20px; border-radius: 20px; background: #fff; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; color: var(--mid); }
+.g-t.pending { --ground: #e9ebf1; cursor: default; }
+.g-t.pending.error { --ground: #fff; }
+.g-t.pending.error .g-art { opacity: 0.35; }
+.g-t.pending.error .dot { background: var(--alarm); }
+.g-t.pending .thumb svg { filter: none; }
+.g-none { grid-column: 1 / -1; margin: 0; padding: 72px 16px; text-align: center; color: var(--mid); }
+.g-pager { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; margin-top: 10px; white-space: nowrap; }
+.g-pager b { margin-left: 4px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-pager .dim { margin-left: 4px; font-size: 11.5px; }
+.g-pager .seg { padding: 3px; border: 1px solid var(--tray-border); background: var(--tray); }
+.g-pager .seg button { height: 26px; padding: 0 11px; font-size: 11px; font-weight: 500; letter-spacing: 0; color: var(--mid); opacity: 1; transition: color 0.13s; }
+.g-pager .seg button:hover { color: var(--ink); }
+.g-pager .seg button.on { background: var(--ink); color: #fff; }
+
+/* right: the kit in hand. Kits are sheets laid one over another: a new one fades in on top of the one before, which
+   stays whole underneath until it is covered. Nothing ever fades out. Every part of a sheet has a room of its own, so
+   only the board's room stretches with the window and nothing moves from one kit to the next. */
+.g-view { grid-column: 2; grid-row: 2; position: relative; min-width: 0; min-height: 0; margin-top: 4px; border-radius: 24px; overflow: hidden; }
+.g-sheet { --on: var(--ink); --bg: #fff; position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.2vh, 24px) clamp(26px, 3vw, 46px) clamp(14px, 2vh, 22px); border: 1px solid rgba(25, 20, 38, 0.06); border-radius: inherit; background: var(--ground); container-type: inline-size; will-change: opacity; animation: g-cover var(--dissolve) cubic-bezier(0.32, 0, 0.3, 1) backwards; }
+@keyframes g-cover { from { opacity: 0; } }
+.g-sheet.first { animation: none; }
+.g-sheet.pending { --ground: #f1f3f6; }
+.g-topline { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.g-spec { font-size: 11.75px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.g-spec > span { font-weight: 400; opacity: 0.56; }
+.g-sheet .circle.dashed:hover:not(:disabled) { background: rgba(255, 255, 255, 0.52); }
+.g-sheet .circle.solid { background: var(--ink); color: #fff; }
+.g-sheet .confirm { height: 34px; min-width: 34px; padding: 0 8px; border-color: rgba(25, 20, 38, 0.28); font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
+.g-sheet .confirm:hover { border-color: var(--ink); background: rgba(255, 255, 255, 0.5); }
+/* the one press on this page that is red: it deletes */
+.g-sheet .confirm.armed { padding: 0 13px 0 10px; border-color: var(--alarm); background: var(--alarm); color: #fff; }
+.g-edit { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font-size: 11.75px; font-weight: 500; white-space: nowrap; text-decoration: none; transition: background-color 0.13s; }
+.g-edit:hover { background: #2d2345; }
+/* The name, in the page's one piece of drawn lettering (client/lettering.ts): a round pen, kept quiet. A name the
+   alphabet cannot draw is typed instead. */
+.g-title { flex: none; display: flex; align-items: center; justify-content: center; height: clamp(38px, 5.6vh, 58px); margin: clamp(8px, 1.5vh, 18px) 0 clamp(4px, 0.9vh, 12px); font-size: clamp(22px, 3.4vh, 30px); font-weight: 600; letter-spacing: -0.02em; line-height: 1; white-space: nowrap; }
+.g-title svg { display: block; flex-shrink: 0; width: auto; height: 100%; max-width: 100%; overflow: visible; }
+.g-title svg g { stroke-width: 4.5; }
+/* the board, right under its name, as large as its room allows */
+.g-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.g-stage > * { display: block; width: 96%; height: 100%; }
+.g-stage svg { display: block; width: 100%; height: 100%; }
+.g-stage .key { transition: opacity 0.16s; }
+.g-stage.failed { opacity: 0.35; }
+/* The concept in full, in two columns under the board. Its room is the same for every kit, so nothing around it moves:
+   a long one is set a little smaller instead (useFit). */
+.g-copy { flex: none; height: clamp(96px, 13.4vh, 142px); margin: clamp(2px, 0.8vh, 10px) 0 clamp(6px, 1.2vh, 14px); }
+.g-concept { height: 100%; margin: 0; overflow: hidden; columns: 2; column-gap: clamp(22px, 3vw, 40px); column-fill: balance; font-size: 12px; line-height: 1.55; text-wrap: pretty; color: color-mix(in srgb, var(--ink) 78%, transparent); }
+.g-legend { flex: none; display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.g-legend h3 { display: block; margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.g-legend > span { font-size: 11px; color: color-mix(in srgb, var(--ink) 62%, transparent); }
+.g-legend > .g-hint { margin-left: auto; color: color-mix(in srgb, var(--ink) 50%, transparent); white-space: nowrap; }
+/* the palette is one bar: the colours touch, and every name is whole */
+.g-samples { flex: none; display: flex; align-items: stretch; height: clamp(62px, 8vh, 78px); border: 1px solid rgba(25, 20, 38, 0.1); border-radius: 14px; overflow: hidden; }
+.g-samples button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 10px 12px 9px; border: 0; text-align: left; }
+.g-samples strong { font-size: 11.5px; font-weight: 600; line-height: 1.2; overflow-wrap: break-word; text-wrap: balance; }
+.g-samples span { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; font-size: 10.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.g-samples b { font-weight: 500; white-space: nowrap; }
+.g-samples.dense button { padding: 9px 9px 8px; }
+.g-samples.dense strong { font-size: 11px; }
+.g-samples.dense span { font-size: 10px; }
+@container (max-width: 720px) { .g-samples.dense span { flex-direction: column; align-items: flex-start; gap: 1px; } }
+.g-log { flex: none; height: clamp(62px, 8vh, 78px); margin: 0; padding: 9px 14px; border-radius: 14px; overflow-y: auto; background: #fff; font: 11px/1.5 var(--mono); white-space: pre-wrap; color: var(--mid); }
+/* under every sheet: the layout all the boards are drawn on, families over their versions, and the kits either side */
+.g-foot { flex: none; display: flex; align-items: flex-end; gap: 6px; margin-top: clamp(8px, 1.4vh, 14px); }
+.g-foot .layouts-wrap { flex: 1 1 0; min-width: 0; }
+.g-foot .layouts { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 6px; min-height: 68px; }
+.g-foot .families { margin-left: -8px; }
+.g-foot .family { gap: 5px; height: 34px; padding: 0 8px 2px; border-radius: 7px; font-size: 10.75px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--ink) 42%, transparent); }
+.g-foot .family:hover { color: color-mix(in srgb, var(--ink) 70%, transparent); }
+.g-foot .family.on { color: var(--ink); font-weight: 600; }
+.g-foot .seg { padding: 2.5px; background: rgba(255, 255, 255, 0.46); }
+.g-foot .seg button { height: 22px; padding: 0 9px; font-size: 10.75px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--ink) 66%, transparent); opacity: 1; }
+.g-foot .seg button.on { background: var(--ink); color: #fff; }
+.g-tally { display: inline-flex; align-items: center; gap: 0.5ch; height: 34px; margin: 0 4px 0 12px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.g-tally span { font-weight: 400; opacity: 0.45; }
+@media (prefers-reduced-motion: reduce) { .g-sheet, .g-t, .g-make { animation: none; } .g-find, .g-top > div:first-child { transition: none; } }
 
 /* ---------- editor ---------- */
 /* One frame: three columns share a top and a bottom edge and nothing sits below the fold.
@@ -356,7 +466,7 @@ details[open] > summary[data-tip]::after { display: none; }
    would lie over the button and take its clicks: the button is lifted above them, and the faded count lets clicks through */
 .kit-end .confirm.kit-x { position: relative; z-index: 1; height: 22px; min-width: 22px; padding: 0 4px; border: 0; font-size: 12px; color: var(--grey); opacity: 0; }
 .kit:hover .kit-end .confirm.kit-x, .kit-end .confirm.kit-x:focus-visible, .kit-end .confirm.kit-x.armed { opacity: 1; }
-.kit-end .confirm.kit-x:hover { color: var(--hot); }
+.kit-end .confirm.kit-x:hover { color: var(--alarm); }
 .kit-end .confirm.kit-x.armed { padding: 0 9px 0 6px; color: #fff; }
 .kit-end .confirm.kit-x.armed span { margin-left: 4px; }
 .kit:hover .kit-end .count:not(:only-child), .kit-end:has(.armed) .count { opacity: 0; pointer-events: none; }

@@ -5,6 +5,8 @@ import { Editor } from './Editor.tsx'
 import { Gallery } from './Gallery.tsx'
 import { SettingsPage } from './Settings.tsx'
 import { SharedKit } from './SharedKit.tsx'
+import { Icon } from './ui.tsx'
+import logo from '../logo/keytastic-raised.svg'
 
 type Route = { name: 'gallery' } | { name: 'editor'; id: string } | { name: 'settings' } | { name: 'shared'; code: string }
 
@@ -68,6 +70,10 @@ export function App() {
     api.jobs().then(setJobs).catch(() => {})
   }
   const active = jobs.filter((x) => x.status === 'running').length
+  const blank = async () => {
+    const p = await api.create({})
+    location.hash = `#/p/${p.id}`
+  }
   const fresh = proposals.filter((p) => !p.seen).length
   // the same catalogue number the gallery shows: 1 is the oldest proposal
   const numberOf = (id: string) => {
@@ -76,24 +82,25 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app ${route.name === 'gallery' ? 'on-gallery' : ''}`}>
       <header className="topbar">
-        <a className="wordmark" href="#/">
-          <span className="mark"><i /><i /><i /><i /></span>
-          Keytastic
+        <div className="bar-start">
+          <a href="#/" className={`bar-item here ${route.name !== 'settings' ? 'on' : ''}`}>
+            Gallery{fresh > 0 && <span className="bar-chip">{fresh} new</span>}
+          </a>
+          {active > 0 && (
+            <a className="working" href="#/">
+              <i className="dot live" /> {active} generating
+            </a>
+          )}
+        </div>
+        <a className="wordmark" href="#/" aria-label="Keytastic">
+          <img src={logo} alt="Keytastic" />
         </a>
-        <nav>
-          <a href="#/" className={route.name !== 'settings' ? 'on' : ''}>
-            Gallery{fresh > 0 && <sup>{fresh} new</sup>}
-          </a>
-          <a href="#/settings" className={route.name === 'settings' ? 'on' : ''}>Settings</a>
-        </nav>
-        <div className="spacer" />
-        {active > 0 && (
-          <a className="working" href="#/">
-            <i className="dot live" /> {active} generating
-          </a>
-        )}
+        <div className="bar-end">
+          {route.name === 'gallery' && <button className="bar-item outlined" onClick={blank}><Icon name="plus" size={13} /> Blank</button>}
+          <a href="#/settings" className={`bar-item ${route.name === 'settings' ? 'on' : ''}`}>Settings</a>
+        </div>
       </header>
       {route.name === 'gallery' && <Gallery proposals={proposals} loaded={loaded} jobs={jobs} reload={reload} onJob={kick} />}
       {route.name === 'editor' && <Editor key={route.id} id={route.id} number={numberOf(route.id)} jobs={jobs} onJob={kick} onChanged={reload} />}
