@@ -408,10 +408,33 @@ function JobSheet({ job, i, n, hand, onDismiss }: { job: Job; i: number; n: numb
   )
 }
 
+/** Before there is a first kit, the right side says how to make one, over the blank board it would start from. */
+function Welcome({ layoutId, onBlank }: { layoutId: string; onBlank: () => void }) {
+  const board = useMemo(() => ({ __html: renderSVG(BLANK, layoutId, { unit: 60, quality: 'full' }) }), [layoutId])
+  return (
+    <section className="g-sheet pending first">
+      <div className="g-topline">
+        <div className="g-spec">No. 001 <span>/ not made yet</span></div>
+      </div>
+      <h1 className="g-title">Make your first set</h1>
+      <div className="g-stage"><div dangerouslySetInnerHTML={board} /></div>
+      <div className="g-copy">
+        <p className="g-concept">
+          Describe an idea or drop a picture in the box on the left, and Claude drafts a set from it: which key takes which colour, on every layout at once. Or start from a blank board and paint it key by key. With the daily scout switched on in Settings, a couple of new ideas arrive every morning.
+        </p>
+      </div>
+      <footer className="g-foot g-starts">
+        <button className="g-edit" onClick={onBlank}>Start from a blank board</button>
+        <a href="#/settings">Switch on the daily scout</a>
+      </footer>
+    </section>
+  )
+}
+
 /** Where the gallery was left: coming back from a kit lands on the same one, under the same filter and order. */
 const left = { filter: 'All' as Filter, order: 'By day' as Order, shown: null as string | null }
 
-export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void }) {
+export function Gallery({ proposals, loaded, jobs, reload, onJob, onBlank }: { proposals: Proposal[]; loaded: boolean; jobs: Job[]; reload: () => void; onJob: () => void; onBlank: () => void }) {
   const [filter, setFilter] = useState<Filter>(left.filter)
   const [order, setOrder] = useState<Order>(left.order)
   const [searching, setSearching] = useState(false)
@@ -656,6 +679,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
       </div>
 
       <main className="g-view">
+        {loaded && !proposals.length && !stack.length && <Welcome layoutId={layoutId} onBlank={onBlank} />}
         {stack.map((s) => {
           // the one underneath stays whole even when the list it came from has changed
           const kit = proposals.find((p) => p.id === s.id)

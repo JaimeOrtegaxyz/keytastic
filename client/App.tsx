@@ -102,7 +102,7 @@ export function App() {
           <a href="#/settings" className={`bar-item ${route.name === 'settings' ? 'on' : ''}`}>Settings</a>
         </div>
       </header>
-      {route.name === 'gallery' && <Gallery proposals={proposals} loaded={loaded} jobs={jobs} reload={reload} onJob={kick} />}
+      {route.name === 'gallery' && <Gallery proposals={proposals} loaded={loaded} jobs={jobs} reload={reload} onJob={kick} onBlank={blank} />}
       {route.name === 'editor' && <Editor key={route.id} id={route.id} number={numberOf(route.id)} jobs={jobs} onJob={kick} onChanged={reload} />}
       {route.name === 'settings' && <SettingsPage onJob={kick} />}
       {route.name === 'shared' && <SharedKit key={route.code} code={route.code} onSaved={reload} />}

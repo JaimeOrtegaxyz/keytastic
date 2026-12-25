@@ -389,6 +389,10 @@ details[open] > summary[data-tip]::after { display: none; }
 .g-foot .seg button.on { background: var(--on); color: var(--ground); }
 .g-tally { display: inline-flex; align-items: center; gap: 0.5ch; height: 34px; margin: 0 4px 0 12px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .g-tally span { opacity: 0.45; }
+/* before the first kit: the two ways to start, where the layouts and the arrows will be */
+.g-starts { align-items: center; gap: 18px; min-height: 68px; }
+.g-starts a { font-weight: 700; letter-spacing: -0.02em; color: var(--mid); text-decoration: none; transition: color 0.13s; }
+.g-starts a:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .g-sheet, .g-t, .g-make { animation: none; } .g-find, .g-top > div:first-child { transition: none; } }
 
 /* ---------- editor ---------- */
