@@ -327,7 +327,7 @@ details[open] > summary[data-tip]::after { display: none; }
    stays whole underneath until it is covered. Nothing ever fades out. Every part of a sheet has a room of its own, so
    only the board's room stretches with the window and nothing moves from one kit to the next. */
 .g-view { grid-column: 2; grid-row: 2; position: relative; min-width: 0; min-height: 0; margin-top: 4px; border-radius: 24px; overflow: hidden; }
-.g-sheet { --on: var(--ink); --bg: #fff; position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.2vh, 24px) clamp(26px, 3vw, 46px) clamp(14px, 2vh, 22px); border: 1px solid rgba(25, 20, 38, 0.06); border-radius: inherit; background: var(--ground); container-type: inline-size; will-change: opacity; animation: g-cover var(--dissolve) cubic-bezier(0.32, 0, 0.3, 1) backwards; }
+.g-sheet { --on: var(--ink); --bg: #fff; position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.2vh, 24px) clamp(26px, 3vw, 46px) clamp(16px, 2.8vh, 30px); border: 1px solid rgba(25, 20, 38, 0.06); border-radius: inherit; background: var(--ground); container-type: inline-size; will-change: opacity; animation: g-cover var(--dissolve) cubic-bezier(0.32, 0, 0.3, 1) backwards; }
 @keyframes g-cover { from { opacity: 0; } }
 .g-sheet.first { animation: none; }
 .g-sheet.pending { --ground: #f1f3f6; }
@@ -353,9 +353,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .g-stage.failed { opacity: 0.35; }
 /* The concept in full, in two columns under the board. Its room is the same for every kit, so nothing around it moves:
    a long one is set a little smaller instead (useFit). */
-.g-copy { flex: none; height: clamp(96px, 13.4vh, 142px); margin: clamp(2px, 0.8vh, 10px) 0 clamp(6px, 1.2vh, 14px); }
+.g-copy { flex: none; height: clamp(96px, 13.4vh, 142px); margin: clamp(2px, 0.8vh, 10px) 0 clamp(8px, 2vh, 24px); }
 .g-concept { height: 100%; margin: 0; overflow: hidden; columns: 2; column-gap: clamp(22px, 3vw, 40px); column-fill: balance; font-size: clamp(13px, 1.55vh, 15px); font-weight: 500; line-height: 1.42; text-wrap: pretty; color: color-mix(in srgb, var(--ink) 74%, transparent); }
-.g-legend { flex: none; display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.g-legend { flex: none; display: flex; align-items: baseline; gap: 10px; margin-bottom: clamp(8px, 1.3vh, 13px); }
 .g-legend h3 { display: block; margin: 0; }
 .g-legend > span { font-size: 16px; font-weight: 700; letter-spacing: -0.04em; color: color-mix(in srgb, var(--ink) 44%, transparent); }
 .g-legend > .g-hint { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--ink) 50%, transparent); white-space: nowrap; }
@@ -370,10 +370,11 @@ details[open] > summary[data-tip]::after { display: none; }
 .g-samples.dense span { font-size: 11px; }
 @container (max-width: 720px) { .g-samples.dense span { flex-direction: column; align-items: flex-start; gap: 1px; } }
 .g-log { flex: none; height: clamp(62px, 8vh, 78px); margin: 0; padding: 9px 14px; border-radius: 14px; overflow-y: auto; background: #fff; font: inherit; font-size: 12px; font-weight: 500; line-height: 1.45; white-space: pre-wrap; color: var(--mid); }
-/* under every sheet: the layout all the boards are drawn on, families over their versions, and the kits either side */
-.g-foot { flex: none; display: flex; align-items: flex-end; gap: 6px; margin-top: clamp(8px, 1.4vh, 14px); }
+/* under every sheet, with air between it and the palette so the two read as two things: the layout all the boards are
+   drawn on, families over their versions, and the kits either side */
+.g-foot { flex: none; display: flex; align-items: flex-end; gap: 6px; margin-top: clamp(14px, 3.2vh, 36px); }
 .g-foot .layouts-wrap { flex: 1 1 0; min-width: 0; }
-.g-foot .layouts { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 6px; min-height: 68px; }
+.g-foot .layouts { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: clamp(7px, 1.3vh, 13px); min-height: 68px; }
 .g-foot .families { margin-left: -8px; }
 .g-foot .family { gap: 5px; height: 34px; padding: 0 8px 2px; border-radius: 7px; font-size: 12px; color: color-mix(in srgb, var(--ink) 42%, transparent); }
 .g-foot .family:hover { color: color-mix(in srgb, var(--ink) 70%, transparent); }
