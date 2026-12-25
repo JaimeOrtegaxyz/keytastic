@@ -1102,7 +1102,7 @@ function focusMaterial(last: boolean): THREE.ShaderMaterial {
         float down = dot(dir, uNormal);
         float t = dot(uFocus - uCam - origin, uNormal) / down;
         // a ray that never meets the keyboard's plane is looking at the far distance
-        float z = (down < -1e-4 && t > 0.0) ? t * dot(dir, uFwd) : 1e6;
+        float z = (down < -1e-4 && (uParallel || t > 0.0)) ? t * dot(dir, uFwd) : 1e6;
         float zf = dot(uFocus - uCam, uFwd);
         return min(${FOCUS_MAX.toFixed(4)}, uPower * max(0.0, abs(1.0 - zf / max(z, 1e-3)) - ${FOCUS_ZONE.toFixed(4)})) * uShare;
       }
@@ -1367,6 +1367,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     const wide = new FullScreenQuad(focusMaterial(false))
     const fine = new FullScreenQuad(focusMaterial(true))
     const size = new THREE.Vector2(), clear = new THREE.Color(), up = new THREE.Vector3(), at = new THREE.Vector3(), pv = new THREE.Matrix4()
+    const ball = new THREE.Sphere(), fwd = new THREE.Vector3()
     const focusPoint = () => ctx.current!.board!.localToWorld(at.set(ctx.current!.focus.x, FOCUS_Y, ctx.current!.focus.z))
     /** Draws a frame to the canvas at whatever size its drawing buffer has: the scene as it is, or through the focus passes. */
     const draw = () => {
@@ -1380,6 +1381,16 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
         const half = camera.position.distanceTo(controls.target) * Math.tan(camera.fov * Math.PI / 360)
         parallel.position.copy(camera.position)
         parallel.quaternion.copy(camera.quaternion)
+        // A parallel lens has a direction and a frame, but no place of its own: the picture is the same from any
+        // distance. Left where the camera is, the near edge of its picture is a flat sheet through that spot, and
+        // whatever of the board lies on this side of the sheet is cut open. So it stands back along its own line of
+        // sight until the whole board is in front of it.
+        ;(c.board.userData.room as THREE.Box3).getBoundingSphere(ball)
+        fwd.set(0, 0, -1).applyQuaternion(camera.quaternion)
+        const ahead = ball.center.sub(camera.position).dot(fwd) // how far in front of the camera the board's middle is
+        const back = Math.max(0, ball.radius + 1 - ahead)
+        parallel.position.addScaledVector(fwd, -back)
+        parallel.far = 400 + back
         parallel.top = half
         parallel.bottom = -half
         parallel.right = half * camera.aspect
@@ -1417,7 +1428,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       for (const q of [wide, fine]) {
         const u = (q.material as THREE.ShaderMaterial).uniforms
         u.uInv.value.copy(pv)
-        lens.getWorldPosition(u.uCam.value)
+        camera.getWorldPosition(u.uCam.value) // distances are from the camera, wherever the parallel lens stands
         lens.getWorldDirection(u.uFwd.value)
         u.uFocus.value.copy(focusPoint())
         u.uNormal.value.copy(up.set(0, 1, 0).transformDirection(c.board.matrixWorld))
@@ -1484,11 +1495,12 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     }
 
     // The view never goes inside the board. Panning moves what the camera circles, so zooming in could otherwise carry
-    // it in among the keys, where the near edge of the picture cuts them open.
+    // it in among the keys, where the near edge of the picture cuts them open. A hung board is seen through the
+    // parallel lens, which stands clear of the board by itself (see draw), so there the camera is left alone.
     controls.addEventListener('change', () => {
       const c = ctx.current
       const room = c?.board?.userData.room as THREE.Box3 | undefined
-      if (!c || !room || !room.containsPoint(camera.position)) return
+      if (!c || c.hung || !room || !room.containsPoint(camera.position)) return
       const out = new THREE.Ray(camera.position.clone(), camera.position.clone().sub(controls.target).normalize()).intersectBox(room, new THREE.Vector3())
       if (out) camera.position.copy(out)
     })
