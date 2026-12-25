@@ -329,8 +329,12 @@ export class AreaLighting {
   paint(layout: Layout, kit: KitState) {
     const canvas = this.caps.image as HTMLCanvasElement
     const px = 24
-    canvas.width = Math.ceil(layout.width * px)
-    canvas.height = Math.ceil(layout.height * px)
+    const w = Math.ceil(layout.width * px), h = Math.ceil(layout.height * px)
+    // A texture keeps the size it was first sent at. Another layout is another size, so the old one is let go:
+    // otherwise the new plan is written into the old one's room and the last board's keys stay in what is left over.
+    if (canvas.width !== w || canvas.height !== h) this.caps.dispose()
+    canvas.width = w
+    canvas.height = h
     this.uniforms.deckSize.value.set(canvas.width / px, canvas.height / px)
     const ctx = canvas.getContext('2d')!
     ctx.scale(px, px)
