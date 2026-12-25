@@ -7,7 +7,7 @@ import { MAKERS } from './stock.ts'
 // Not its versions, and not where it came from: a picture it was drawn from lives on this machine only.
 // JSON, deflated, in base64url. The leading version number lets a later format read old links.
 
-export type Shared = Pick<Proposal, 'name' | 'concept' | 'colors' | 'base' | 'assign' | 'addons' | 'caseColor' | 'focus' | 'backdrop' | 'surface' | 'lighting' | 'legendStyle' | 'maker'>
+export type Shared = Pick<Proposal, 'name' | 'concept' | 'colors' | 'base' | 'assign' | 'addons' | 'caseColor' | 'focus' | 'backdrop' | 'surface' | 'lighting' | 'pose' | 'legendStyle' | 'maker'>
 
 type Packed = {
   v: 1
@@ -22,6 +22,7 @@ type Packed = {
   d?: string
   s?: Proposal['surface']
   l?: Proposal['lighting']
+  p?: Proposal['pose']
   g?: Proposal['legendStyle']
   m?: Proposal['maker']
 }
@@ -58,6 +59,7 @@ export async function encodeKit(p: Shared): Promise<string> {
     ...(p.backdrop ? { d: bare(p.backdrop) } : {}),
     ...(p.surface ? { s: p.surface } : {}),
     ...(p.lighting ? { l: p.lighting } : {}),
+    ...(p.pose ? { p: p.pose } : {}),
     ...(p.legendStyle && p.legendStyle !== 'plain' ? { g: p.legendStyle } : {}),
     ...(p.maker ? { m: p.maker } : {}),
   }
@@ -88,6 +90,7 @@ export async function decodeKit(code: string): Promise<Shared> {
     ...(raw.d ? { backdrop: hex(raw.d, '#dae0e7') } : {}),
     ...(raw.s && ['wood', 'steel', 'concrete'].includes(raw.s) ? { surface: raw.s } : {}),
     ...(raw.l && ['area', 'studio', 'octabox'].includes(raw.l) ? { lighting: raw.l } : {}),
+    ...(raw.p === 'side' ? { pose: raw.p } : {}),
     ...(raw.g && LEGEND_STYLES.some((s) => s.id === raw.g) ? { legendStyle: raw.g } : {}),
     ...(raw.m && (raw.m === 'none' || MAKERS.some((m) => m.id === raw.m)) ? { maker: raw.m } : {}),
   }

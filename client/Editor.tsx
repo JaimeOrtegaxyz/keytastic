@@ -674,8 +674,9 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
                 </button>
               ))}
             </div>
-            {/* the lighting only shows in the 3D view, so choosing one goes there */}
+            {/* the two below only show in the 3D view, so choosing one goes there */}
             <div className="dabs">
+              <Pick label="Pose" title="How the board is held in the 3D view" value={p.pose ?? 'back'} options={[{ id: 'back', name: 'On its back' }, { id: 'side', name: 'On its side' }]} onPick={(id) => scene((d) => (id === 'side' ? (d.pose = id) : delete d.pose))} />
               <Pick label="Lighting" title="How the 3D view is lit" value={LIGHTINGS.some((l) => l.id === p.lighting) ? p.lighting! : 'area'} options={LIGHTINGS} onPick={(id) => scene((d) => (d.lighting = id))} />
             </div>
           </section>
@@ -722,7 +723,7 @@ export function Editor({ id, number, jobs, onJob, onChanged }: { id: string; num
 
             {(view === '3d' || under === '3d') && (
               <div className={`stage-3d ${view === '3d' && ready3d ? 'in' : ''}`}>
-                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'area'} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
+                <Board3D kit={shown} layoutId={layout.id} legends={legends} backdrop={backdrop} light={light} blur={focus ? blur : 0} lighting={p.lighting ?? 'area'} pose={p.pose ?? 'back'} shoot={shoot} onReady={() => { setReady3d(true); settle(view) }} />
               </div>
             )}
             <div className={`stage-mid ${mid === 'all' ? 'scrolls' : ''}`}>

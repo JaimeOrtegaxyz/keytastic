@@ -780,7 +780,7 @@ function portParts(W: number): THREE.Mesh[] {
 }
 
 /** Stands the key light where the lighting's rig puts it for this board, and refits its shadow. */
-function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; lamps: Lamps; area: AreaLighting; camera: THREE.PerspectiveCamera; scene: THREE.Scene }) {
+function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; lamps: Lamps; area: AreaLighting; camera: THREE.PerspectiveCamera; scene: THREE.Scene; side: boolean }) {
   if (!c.board) return
   const [W, D] = c.board.userData.size as [number, number]
   const { from, aim: toward } = c.rig.key
@@ -790,9 +790,13 @@ function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; 
     const k = W / RIG_WIDTH, centre = new THREE.Vector3(W / 2, 0.2, D / 2)
     // Follow the view like the demo's fixed studio. Stop pitching before
     // the grazing key dips below the deck when orbiting directly overhead.
-    const angles = new THREE.Euler().setFromQuaternion(c.camera.quaternion, 'YXZ')
+    // For a board on its side, overhead is past its upper end: the angles are taken in the frame it stands in.
+    const view = c.camera.quaternion.clone()
+    if (c.side) view.premultiply(STOOD)
+    const angles = new THREE.Euler().setFromQuaternion(view, 'YXZ')
     angles.x = Math.max(angles.x, -1.03)
     const q = new THREE.Quaternion().setFromEuler(angles)
+    if (c.side) q.premultiply(LAID)
     c.scene.environmentRotation.setFromQuaternion(q)
     c.light.shadow.bias = -0.000184
     c.light.shadow.normalBias = k
@@ -825,7 +829,9 @@ function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; 
     c.area.aim(centre, k, rig.soft, width, far - near, n, -centre.dot(n) - fz / fw)
     return
   }
-  c.scene.environmentRotation.set(0, 0, 0)
+  // These rooms are fixed to the board. Under one on its side they are turned a quarter with the picture, so the
+  // light still comes from its upper left.
+  c.scene.environmentRotation.set(0, c.side ? -Math.PI / 2 : 0, 0)
   c.light.shadow.mapSize.set(4096, 4096)
   c.light.shadow.bias = -0.0008
   c.light.shadow.normalBias = 0.015
@@ -834,6 +840,7 @@ function aim(c: { light: THREE.DirectionalLight; board?: THREE.Group; rig: Rig; 
     c.light.position.set(W / 2 + 20 * Math.cos(e) * Math.cos(a), 20 * Math.sin(e), D / 2 + 20 * Math.cos(e) * Math.sin(a))
   } else if (from) c.light.position.set(W / 2 + W * from[0], from[1], D / 2 + from[2])
   c.light.target.position.set(W / 2, 0, D / 2)
+  if (c.side) c.light.position.sub(c.light.target.position).applyAxisAngle(UP, -Math.PI / 2).add(c.light.target.position)
   fitShadow(c.light, c.board)
 }
 
@@ -1059,14 +1066,33 @@ function sweepMesh(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
 const SHOT_EDGE = 4800
 export type Shoot = () => Promise<Blob | null>
 
-function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; focus: { x: number; z: number } }, layoutId: string) {
-  if (!c.board || c.framed === layoutId) return
-  c.framed = layoutId
+const UP = new THREE.Vector3(0, 1, 0)
+// A board on its side stands on its left edge. Nothing in the scene moves for that: the picture's up is the board's
+// right. STOOD turns the scene to how it would be if the board had been stood up instead, LAID turns it back.
+const STOOD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
+const LAID = STOOD.clone().invert()
+
+function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; side: boolean; focus: { x: number; z: number } }, layoutId: string, side: boolean) {
+  const key = `${layoutId}|${side}`
+  if (!c.board || c.framed === key) return
+  c.framed = key
+  c.side = side
+  c.camera.up.set(side ? 1 : 0, side ? 0 : 1, 0)
+  // OrbitControls reads the camera's up once, when it is made
+  const turn = c.controls as unknown as { _quat: THREE.Quaternion; _quatInverse: THREE.Quaternion }
+  turn._quat.setFromUnitVectors(c.camera.up, UP)
+  turn._quatInverse.copy(turn._quat).invert()
+  // never from underneath: lying, that is below the horizon; on its side, behind the board
+  c.controls.maxPolarAngle = side ? Math.PI : Math.PI / 2 - 0.05
+  c.controls.minAzimuthAngle = side ? -Math.PI + 0.05 : -Infinity
+  c.controls.maxAzimuthAngle = side ? -0.05 : Infinity
   const [W, D] = c.board.userData.size as [number, number]
   c.focus = { x: W / 2, z: D / 2 }
   const target = new THREE.Vector3(W / 2, 0.2, D / 2)
-  const dist = Math.max(W * 1.55, D * 3.2) + 6
-  const from = new THREE.Vector3(-0.42, 0.78, 0.82)
+  // on its side it is the board's length that has to fit the picture's height, and it is seen nearly face on, from
+  // a little to the left and above
+  const dist = side ? Math.max(W * 2.5, D * 3.2) + 6 : Math.max(W * 1.55, D * 3.2) + 6
+  const from = side ? new THREE.Vector3(0.25, 0.87, -0.42) : new THREE.Vector3(-0.42, 0.78, 0.82)
   c.controls.target.copy(target)
   c.camera.position.copy(target).add(from.normalize().multiplyScalar(dist))
   c.controls.minDistance = 4
@@ -1074,8 +1100,9 @@ function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; contro
   c.controls.update()
 }
 
-export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'area', surface: surfaceId = null, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; surface?: SurfaceId | null; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
+export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0, lighting = 'area', pose = 'back', surface: surfaceId = null, shoot, onReady }: { kit: KitState; layoutId: string; legends: boolean; backdrop: string; light?: number; blur?: number; lighting?: LightingId; pose?: 'back' | 'side'; surface?: SurfaceId | null; shoot?: React.RefObject<Shoot | null>; onReady?: () => void }) {
   const hung = !surfaceId // with no surface under it, it hangs in front of the sweep
+  const side = pose === 'side' && hung // only a board with nothing under it can be stood on its side
   const blurNow = useRef(blur) // 0 is off
   const ready = useRef(onReady)
   ready.current = onReady
@@ -1093,7 +1120,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       live = false
     }
   }, [legends, kit.legendStyle])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; hung: boolean; framed?: string; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; side: boolean; hung: boolean; framed?: string; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
     const el = host.current!
@@ -1150,7 +1177,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     const invalidate = () => {
       if (!raf) raf = requestAnimationFrame(loop)
     }
-    ctx.current = { renderer, scene, camera, controls, light, lamps, ground, contact, sweep, area, hung: false, focus: { x: 0, z: 0 }, invalidate, rig: RIGS.studio, envs, tile: null }
+    ctx.current = { renderer, scene, camera, controls, light, lamps, ground, contact, sweep, area, side: false, hung: false, focus: { x: 0, z: 0 }, invalidate, rig: RIGS.studio, envs, tile: null }
     const touch = window.matchMedia('(any-pointer: coarse)').matches
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight
@@ -1368,7 +1395,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.board = buildBoard(c.area, kit, layoutId, legends)
     c.scene.add(c.board)
     const [W, D] = c.board.userData.size as [number, number]
-    frame(c, layoutId)
+    frame(c, layoutId, side)
     aim(c)
     ;(c.contact.material as THREE.MeshBasicMaterial).map = contactOf(layoutId)
     // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
@@ -1388,6 +1415,15 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hung])
+
+  useEffect(() => {
+    const c = ctx.current
+    if (!c?.board) return
+    frame(c, layoutId, side)
+    aim(c)
+    c.invalidate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side])
 
   useEffect(() => {
     const c = ctx.current

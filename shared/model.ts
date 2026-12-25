@@ -52,6 +52,7 @@ export type Proposal = KitState & {
   backdrop?: string // stage / card colour; unset = picked from the palette
   surface?: 'wood' | 'steel' | 'concrete' // what the board stands on in the 3D view; unset = no floor
   lighting?: 'area' | 'studio' | 'octabox' // the 3D view's lighting; unset = area
+  pose?: 'side' // the 3D view: the board stands on its left side; unset = it lies on its back
   maker?: MakerId | 'none' // whose stock colours the palette is measured against; unset = GMK
   snapshots: Snapshot[]
 }
