@@ -4,12 +4,11 @@ import { hexToRgb, renderSVG } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
 import { Confirm, LayoutPicker, Roll, Stepper, useLayoutId } from './kit.tsx'
-import { GAP, GLYPHS, KERN } from './lettering.ts'
 import { Icon, elapsed, inkOn, pad2, useNow } from './ui.tsx'
 
 // The landing is one window with nothing under the fold. On the left, every kit as a wall of small cards, a page at
-// a time, in a tray under its folder tabs. On the right, the kit in hand as one sheet in its own colour: its name
-// lettered, its board right under it, then its concept, its palette and the layout. Pointing at a card takes it in
+// a time, in a tray under its folder tabs. On the right, the kit in hand as one sheet in its own colour: its name,
+// its board right under it, then its concept, its palette and the layout. Pointing at a card takes it in
 // hand; clicking it opens it.
 
 // How many proposals a job this page started will make. The server reports it too once it knows how;
@@ -272,35 +271,12 @@ const Tile = memo(function Tile({ item, number, layoutId, on, fresh, order }: { 
   )
 })
 
-/** A name in the landing's drawn letters. A name with a character the alphabet does not have is set in type instead. */
-function Lettered({ text }: { text: string }) {
-  const drawn = useMemo(() => {
-    let x = 0
-    let before = ''
-    const strokes: { d: string; x: number }[] = []
-    for (const ch of text) {
-      const glyph = GLYPHS[ch]
-      if (!glyph) return null
-      x += KERN[before + ch] ?? 0
-      strokes.push({ d: glyph[1], x })
-      x += glyph[0] + GAP
-      before = ch
-    }
-    return strokes.length ? { strokes, width: x - GAP + 8 } : null
-  }, [text])
-  if (!drawn) return <>{text}</>
-  return (
-    <svg viewBox={`-4 -12 ${drawn.width} 64`} aria-hidden>
-      <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-        {drawn.strokes.map((s, i) => <path key={i} transform={`translate(${s.x} 0)`} d={s.d} />)}
-      </g>
-    </svg>
-  )
-}
-
-/** The concept keeps its room, in two columns: a long one is set a little smaller, never cut. */
-function useFit(text: string) {
-  const ref = useRef<HTMLParagraphElement>(null)
+/**
+ * Text that keeps its room: the name on its one line, the concept in its two columns. One too long for the room is
+ * set smaller, down to the least size given, never cut short while there is a size left to try.
+ */
+function useFit<T extends HTMLElement>(text: string, least: number) {
+  const ref = useRef<T>(null)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -309,18 +285,19 @@ function useFit(text: string) {
       el.style.fontSize = el.style.lineHeight = ''
       if (!el.clientHeight) return
       let size = parseFloat(getComputedStyle(el).fontSize)
-      while (over() && size > 9.5) {
-        size -= 0.25
+      const step = size > 20 ? 1 : 0.25
+      while (over() && size > least) {
+        size -= step
         el.style.fontSize = `${size}px`
       }
-      if (over()) el.style.lineHeight = '1.4'
+      if (over() && least < 20) el.style.lineHeight = '1.3'
     }
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(el)
     document.fonts?.ready.then(fit)
     return () => ro.disconnect()
-  }, [text])
+  }, [text, least])
   return ref
 }
 
@@ -336,7 +313,7 @@ function largeOf(p: Proposal, layoutId: string): string {
 
 type InHand = { at: number; total: number; layoutId: string; onLayout: (id: string) => void; onMove: (by: number) => void }
 
-/** The kit in hand: its name lettered, its board with its legends right under it, its concept in full, and its palette as one bar whose colours light their keys. */
+/** The kit in hand: its name, its board with its legends right under it, its concept in full, and its palette as one bar whose colours light their keys. */
 const KitSheet = memo(function KitSheet({ p, number, hand, onStar, onRemove }: { p: Proposal; number: number; hand: InHand; onStar: (p: Proposal) => void; onRemove: (p: Proposal) => void }) {
   const [lit, setLit] = useState<string | null>(null) // the colour the pointer is on
   const [copied, setCopied] = useState('')
@@ -344,7 +321,8 @@ const KitSheet = memo(function KitSheet({ p, number, hand, onStar, onRemove }: {
   const used = p.colors.filter((c) => stats.perColor[c.id])
   const litHex = used.find((c) => c.id === lit)?.hex
   const board = useMemo(() => ({ __html: largeOf(p, hand.layoutId) }), [p, hand.layoutId])
-  const concept = useFit(p.concept)
+  const name = useFit<HTMLHeadingElement>(p.name, 20)
+  const concept = useFit<HTMLParagraphElement>(p.concept, 10.5)
   const copy = (hex: string) => {
     navigator.clipboard?.writeText(hex.toUpperCase()).catch(() => {})
     setCopied(hex.toUpperCase())
@@ -362,7 +340,7 @@ const KitSheet = memo(function KitSheet({ p, number, hand, onStar, onRemove }: {
         <button className={`circle ${p.starred ? 'solid' : 'dashed'}`} title={p.starred ? 'Unstar' : 'Star'} aria-label={p.starred ? 'Unstar' : 'Star'} onClick={() => onStar(p)}><Icon name="star" size={15} fill={p.starred} /></button>
         <a className="g-edit" href={`#/p/${p.id}`}>Edit kit</a>
       </div>
-      <h1 className="g-title" aria-label={p.name}><Lettered text={p.name} /></h1>
+      <h1 className="g-title" ref={name}>{p.name}</h1>
       <div className="g-stage"><a href={`#/p/${p.id}`} aria-label={`Edit ${p.name}`} dangerouslySetInnerHTML={board} /></div>
       <div className="g-copy"><p className="g-concept" ref={concept}>{p.concept}</p></div>
       <div className="g-legend">
@@ -401,7 +379,8 @@ function JobSheet({ job, i, n, hand, onDismiss }: { job: Job; i: number; n: numb
   const now = useNow(running)
   const log = useRef<HTMLPreElement>(null)
   const said = running ? job.log[job.log.length - 1] ?? 'starting…' : job.error ?? ''
-  const concept = useFit(said)
+  const name = useFit<HTMLHeadingElement>(job.title, 20)
+  const concept = useFit<HTMLParagraphElement>(said, 10.5)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [job.log.length])
@@ -414,7 +393,7 @@ function JobSheet({ job, i, n, hand, onDismiss }: { job: Job; i: number; n: numb
         <div className="spacer" />
         {!running && <button className="g-edit" onClick={() => onDismiss(job.id)}>Dismiss</button>}
       </div>
-      <h1 className="g-title" aria-label={job.title}><Lettered text={job.title} /></h1>
+      <h1 className="g-title" ref={name}>{job.title}</h1>
       <div className={`g-stage ${running ? 'wave' : 'failed'}`} style={{ '--lag': i } as React.CSSProperties}><div dangerouslySetInnerHTML={{ __html: renderSVG(BLANK, hand.layoutId, { unit: 60, quality: 'full' }) }} /></div>
       <div className="g-copy"><p className="g-concept" ref={concept}>{said}</p></div>
       <div className="g-legend"><h3>Log</h3></div>
