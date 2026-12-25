@@ -1215,6 +1215,33 @@ function hold(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
 /** What a board was last framed by: its middle, its size, and how far away the whole of it fits the picture. */
 type Fit = { target: THREE.Vector3; dist: number; side: boolean; W: number; D: number }
 
+/**
+ * How far from the target, looking from the given side, a camera has to be for all of the board that is drawn to be
+ * inside its picture. It holds for the parallel lens too, whose picture is as wide as the camera's is at the target.
+ */
+function fitDistance(board: THREE.Group, camera: THREE.PerspectiveCamera, target: THREE.Vector3, from: THREE.Vector3): number {
+  const box = new THREE.Box3()
+  board.updateMatrixWorld(true)
+  board.traverse((o) => {
+    const m = o as THREE.Mesh
+    // what only casts a shadow is not in the picture
+    if (m.isMesh && (m.material as THREE.Material).colorWrite !== false) box.expandByObject(m)
+  })
+  if (box.isEmpty()) return 0
+  const fwd = from.clone().negate()
+  const right = new THREE.Vector3().crossVectors(fwd, camera.up).normalize()
+  const up = new THREE.Vector3().crossVectors(right, fwd)
+  const tanV = Math.tan((camera.fov * Math.PI) / 360), tanH = tanV * camera.aspect
+  const p = new THREE.Vector3()
+  let far = 0
+  for (let i = 0; i < 8; i++) {
+    p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target)
+    // a corner nearer than the target needs the camera that much further back
+    far = Math.max(far, Math.max(Math.abs(p.dot(right)) / tanH, Math.abs(p.dot(up)) / tanV) + Math.max(0, -p.dot(fwd)))
+  }
+  return far
+}
+
 function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; fit?: Fit; side: boolean; focus: { x: number; z: number } }, layoutId: string, side: boolean) {
   const key = `${layoutId}|${side}`
   if (!c.board || c.framed === key) return
@@ -1235,8 +1262,10 @@ function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; contro
   const target = new THREE.Vector3(W / 2, 0.2, D / 2)
   // on its side it is the board's length that has to fit the picture's height, and it is seen nearly face on, from
   // a little to the left and above
-  const dist = side ? Math.max(W * 2.5, D * 3.2) + 6 : Math.max(W * 1.55, D * 3.2) + 6
-  const from = side ? new THREE.Vector3(0.25, 0.87, -0.42) : new THREE.Vector3(-0.42, 0.78, 0.82)
+  const from = (side ? new THREE.Vector3(0.25, 0.87, -0.42) : new THREE.Vector3(-0.42, 0.78, 0.82)).normalize()
+  // far enough for the whole board to be in the picture, whatever the picture's shape: a tall or square stage is
+  // narrower than the board seen from this angle, and would cut its corners off
+  const dist = Math.max(side ? Math.max(W * 2.5, D * 3.2) + 6 : Math.max(W * 1.55, D * 3.2) + 6, fitDistance(c.board, c.camera, target, from) * 1.06)
   c.controls.minDistance = 4
   c.controls.maxDistance = dist * 2.2
   const was = c.fit
@@ -1252,7 +1281,7 @@ function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; contro
     c.focus = { x: (focus.x / was.W) * W, z: (focus.z / was.D) * D }
   } else {
     c.controls.target.copy(target)
-    c.camera.position.copy(target).add(from.normalize().multiplyScalar(dist))
+    c.camera.position.copy(target).add(from.multiplyScalar(dist))
   }
   c.controls.update()
 }
