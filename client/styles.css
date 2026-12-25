@@ -224,18 +224,21 @@ details[open] > summary[data-tip]::after { display: none; }
 .bar-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border: 1px solid var(--tray-border); border-radius: 99px; background: var(--tray); color: var(--mid); font-size: 11.5px; font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .working { display: flex; align-items: center; gap: 8px; margin-left: 6px; font-weight: 700; letter-spacing: -0.02em; text-decoration: none; }
 
+/* ---------- the white pages: the landing and the settings ---------- */
+/* White, a violet-black ink, and round controls at a smaller size. Nothing grows under the pointer */
+.app.white { --ink: #191426; --mid: #605a6e; --grey: #9792a4; background: #fff; color: var(--ink); }
+.app.white .circle { width: 34px; height: 34px; }
+.app.white .circle.dashed { border-color: rgba(25, 20, 38, 0.28); }
+.app.white .circle.dashed:hover:not(:disabled) { border-color: var(--ink); background: rgba(25, 20, 38, 0.04); }
+.app.white .circle.solid:hover:not(:disabled) { transform: none; background: #2d2345; }
+
 /* ---------- gallery ---------- */
 /* One window with nothing under the fold, on white. On the left the collection, a page at a time, in a tray under its
    folder tabs. On the right the kit in hand: one sheet in the kit's own colour. The type is the editor's, a size down:
    bold and tight for names and labels, medium for what is read. The logo above is the only loud thing and the kits
    are the only colour. */
-.app.on-gallery { --ink: #191426; --mid: #605a6e; --grey: #9792a4; --dissolve: 170ms; display: grid; grid-template-columns: clamp(460px, 43vw, 680px) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); column-gap: 24px; height: 100dvh; min-height: 660px; padding: 0 26px 18px 28px; overflow: hidden; background: #fff; color: var(--ink); font-size: 13px; }
+.app.on-gallery { --dissolve: 170ms; display: grid; grid-template-columns: clamp(460px, 43vw, 680px) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); column-gap: 24px; height: 100dvh; min-height: 660px; padding: 0 26px 18px 28px; overflow: hidden; font-size: 13px; }
 .app.on-gallery .topbar { grid-column: 1 / -1; padding: 0 2px 0 0; }
-/* the round controls, at this page's size. Nothing grows under the pointer */
-.app.on-gallery .circle { width: 34px; height: 34px; }
-.app.on-gallery .circle.dashed { border-color: rgba(25, 20, 38, 0.28); }
-.app.on-gallery .circle.dashed:hover:not(:disabled) { border-color: var(--ink); background: rgba(25, 20, 38, 0.04); }
-.app.on-gallery .circle.solid:hover:not(:disabled) { transform: none; background: #2d2345; }
 .thumb { width: 100%; }
 .thumb svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 .thumb .key { transition: opacity 0.18s; }
@@ -640,17 +643,51 @@ details[open] > summary[data-tip]::after { display: none; }
 .rail .ruler { margin-top: 10px; }
 
 /* ---------- settings ---------- */
-.settings { max-width: 880px; margin: 0 auto; padding: 34px 32px 90px; }
-.settings h2 { font-size: 44px; letter-spacing: -0.055em; margin: 64px 0 18px; }
-.lede { font-size: 19px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.35; color: var(--mid); max-width: 640px; margin: 24px 0 34px; }
-.rows { border-top: 2px solid var(--ink); }
-.srow { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 18px 0; border-bottom: 1px solid var(--line); }
-.srow > div:first-child b { display: block; font-size: 22px; letter-spacing: -0.045em; }
-.srow > div:first-child span { font-size: 13px; font-weight: 500; color: var(--grey); }
-.settings-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.settings .save-state { font-size: 13px; opacity: 0; transform: translateY(4px); transition: opacity 0.2s, transform 0.3s var(--arrive); }
-.settings .save-state.show { opacity: 1; transform: none; }
-.field.wide { width: 280px; flex: none; }
+/* The landing's page with nothing to show but the logo, so here the logo leaves the bar and stands large at the head
+   of the column, with a line on what this is and who made it. Under it, two trays of plain rows: a name and a line
+   about it on the left, its control on the right, all at the landing's size. */
+.app.on-settings { min-height: 100dvh; }
+.app.on-settings .wordmark { visibility: hidden; }
+.settings { max-width: 728px; margin: 0 auto; padding: 0 24px 72px; font-size: 13px; }
+.settings-top { margin: clamp(0px, 1.4vh, 16px) 0 clamp(34px, 5.4vh, 56px); text-align: center; }
+.settings-top img { display: block; width: min(66%, 448px); height: auto; margin: 0 auto 18px; }
+.settings-top p { max-width: 58ch; margin: 0 auto; font-weight: 500; line-height: 1.45; color: var(--mid); text-wrap: balance; }
+.settings-top p + p { margin-top: 3px; }
+.settings-top p:first-of-type { font-size: 16px; font-weight: 700; letter-spacing: -0.04em; color: var(--ink); }
+.settings-top .settings-source { margin-top: 14px; font-size: 12px; color: var(--grey); }
+.settings-source a { color: var(--mid); text-decoration: none; }
+.settings-source a:hover { color: var(--ink); }
+.settings h2 { font-size: 16px; letter-spacing: -0.04em; margin: 0 0 6px; }
+.settings .rows + h2 { margin-top: 40px; }
+.lede { max-width: 62ch; margin: 0 0 14px; font-weight: 500; line-height: 1.45; color: var(--mid); }
+.rows { padding: 0 18px; border: 1px solid var(--tray-border); border-radius: 16px; background: var(--tray); }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: 28px; min-height: 64px; padding: 11px 0; border-bottom: 1px solid var(--tray-border); }
+.srow:last-child { border-bottom: 0; }
+.srow > div:first-child { min-width: 0; }
+.srow > div:first-child b { display: block; margin-bottom: 2px; font-size: 14px; letter-spacing: -0.025em; }
+.srow > div:first-child span { font-size: 12px; font-weight: 500; line-height: 1.35; color: var(--mid); }
+/* every change saves at once, and says so where the logo is on the other pages */
+.settings .save-state { position: fixed; top: calc(var(--bar) / 2 - 13px); left: 50%; z-index: 5; display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 1px solid var(--tray-border); border-radius: 99px; background: var(--tray); font-size: 12px; color: var(--mid); opacity: 0; transform: translateX(-50%); pointer-events: none; transition: opacity 0.2s; }
+.settings .save-state.show { opacity: 1; }
+/* the controls, at this page's size */
+.settings .switch.big { --pad: 3px; --thumb: 20px; width: 44px; height: 26px; }
+.settings .switch i { background: #cfd3dc; }
+.settings .stepper.big { gap: 6px; }
+.settings .stepper.big .circle { width: 34px; height: 34px; }
+.settings .stepper.big .stepper-n { min-width: 36px; font-size: 20px; letter-spacing: -0.045em; line-height: 1.1; }
+.settings .cells { gap: 4px; }
+.settings .cell { width: 30px; height: 38px; border: 1px solid var(--tray-border); border-radius: 9px; font-size: 20px; }
+.settings .cell.at { border-color: transparent; transform: none; }
+.settings .cells > i { font-size: 18px; }
+.settings .seg { flex: none; padding: 3px; border: 1px solid var(--tray-border); background: #fff; }
+.settings .seg button { height: 28px; padding: 0 12px; font-size: 12px; color: var(--mid); opacity: 1; transition: color 0.13s; }
+.settings .seg button:hover { color: var(--ink); }
+.settings .field { --field-bg: var(--tray); }
+.settings .field input { height: 38px; padding: 0 13px; border-radius: 12px; font-size: 13px; }
+.settings .field > span { left: 8px; font-size: 13px; }
+.settings .field input:focus + span, .settings .field input:not(:placeholder-shown) + span { transform: translateY(calc(-50% - 19px)) scale(0.82); }
+.settings > .err { margin: 14px 2px 0; }
+.field.wide { width: 240px; flex: none; }
 
 /* below a desk-sized window the right rail drops under the poster and the page scrolls to it */
 @media (max-width: 1439px) {

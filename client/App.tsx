@@ -82,7 +82,7 @@ export function App() {
   }
 
   return (
-    <div className={`app ${route.name === 'gallery' ? 'on-gallery' : ''}`}>
+    <div className={`app ${route.name === 'gallery' ? 'white on-gallery' : route.name === 'settings' ? 'white on-settings' : ''}`}>
       <header className="topbar">
         <div className="bar-start">
           <a href="#/" className={`bar-item here ${route.name !== 'settings' ? 'on' : ''}`}>

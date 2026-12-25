@@ -3,6 +3,7 @@ import { api, type Settings } from './api.ts'
 import { Field, Stepper, TimeCells } from './kit.tsx'
 import { Icon } from './ui.tsx'
 import { MAKERS } from '../shared/stock.ts'
+import logo from '../logo/keytastic-raised.svg'
 
 export function SettingsPage({ onJob }: { onJob: () => void }) {
   const [s, setS] = useState<Settings | null>(null)
@@ -23,7 +24,7 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
   }, [])
   if (!s) return <main className="empty">{err || 'Loading…'}</main>
 
-  // every change saves at once; a word beside the title says so and fades
+  // every change saves at once; a word at the top of the window says so and fades
   const say = (text: string, ms = 1800) => {
     setNote(text)
     clearTimeout(noteTimer.current)
@@ -43,13 +44,17 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
 
   return (
     <main className="settings">
-      <header className="settings-head">
-        <h1>
-          Daily<br />
-          <span className="dim">scout.</span>
-        </h1>
-        <span className={`save-state ${note ? 'show' : ''}`} role="status">{note}</span>
+      <h1 className="sr">Settings</h1>
+      <span className={`save-state ${note ? 'show' : ''}`} role="status">{note}</span>
+      <header className="settings-top">
+        <img src={logo} alt="Keytastic" />
+        <p>A box of crayons for mechanical keyboards.</p>
+        <p>Prompted into existence by Jaime Ortega.</p>
+        <p className="settings-source">
+          <a href="https://github.com/JaimeOrtegaxyz/keytastic" target="_blank" rel="noreferrer">github.com/JaimeOrtegaxyz/keytastic</a> · MIT license
+        </p>
       </header>
+      <h2>Daily scout</h2>
       <p className="lede">
         Once a day Claude invents fresh subjects, pulls a reference picture for some of them, designs a proposal for each, reviews its own render, and files the results in the gallery as new. It runs as a macOS background job, so the app can be closed; if the Mac is asleep it runs on the next wake.
       </p>
@@ -94,7 +99,7 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
             </span>
           </div>
           <button
-            className="circle solid lg"
+            className="circle solid"
             data-tip="Run the scout now"
             aria-label="Run the scout now"
             onClick={async () => {
@@ -108,14 +113,12 @@ export function SettingsPage({ onJob }: { onJob: () => void }) {
               }
             }}
           >
-            <Icon name="right" size={24} />
+            <Icon name="right" size={16} />
           </button>
         </div>
       </div>
 
-      <h2>
-        Generation <span className="dim">settings</span>
-      </h2>
+      <h2>Generation</h2>
       <div className="rows">
         <div className="srow">
           <div>
