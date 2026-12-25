@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { blankProposal, layoutStats, type Proposal } from '../shared/model.ts'
-import { hexToRgb, renderSVG } from '../shared/svg.ts'
+import { hexToRgb, renderSVG, shade } from '../shared/svg.ts'
 import { api, type Job } from './api.ts'
 import { Thumb } from './Board.tsx'
 import { Confirm, LayoutPicker, Roll, Stepper, useLayoutId } from './kit.tsx'
-import { Icon, elapsed, inkOn, pad2, useNow } from './ui.tsx'
+import { Icon, elapsed, inkOn, pad2, posterColor, useNow } from './ui.tsx'
 
 // The landing is one window with nothing under the fold. On the left, every kit as a wall of small cards, a page at
 // a time, in a tray under its folder tabs. On the right, the kit in hand as one sheet in its own colour: its name,
@@ -127,33 +127,38 @@ function hsl(hex: string): { h: number; s: number; l: number } {
   return { h, s, l }
 }
 const tintOf = (p: Proposal) => p.colors[0]?.hex ?? '#d3d8df'
-const brightness = (rgb: number[]) => {
-  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+const grounds = new WeakMap<Proposal, React.CSSProperties>()
+/** How loud a colour is, as the eye judges it: its chroma in OKLab. Grey is 0, a pure red about 0.26. */
+function loudness(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return Math.hypot(1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s)
 }
-const grounds = new Map<string, string>()
+const QUIET = 0.05 // a colour no louder than this is left as it is
+const LOUD = 0.2 // one this loud or louder gets the most white
+const SOFTEST = 0.5 // the most white a colour is given
 /**
- * A kit has one ground on this page, its first colour thinned with white: the card and the kit in hand are the same
- * thing at two sizes. A dark colour is thinned further, until ink reads on it.
+ * A kit has one ground everywhere: its backdrop, the colour its stage has in the editor (chosen there, or else its
+ * liveliest colour). The editor's stage is a poster and takes it whole. Here it covers half the window, so it is
+ * given white in proportion to how loud it is: a quiet colour, a grey or a dark one stays exactly as in the editor,
+ * and a loud one keeps its hue and comes down to a pastel. What is written on it is ink or white, whichever reads.
  */
-function groundOf(p: Proposal): string {
-  const hex = tintOf(p)
-  let ground = grounds.get(hex)
-  if (ground) return ground
-  const rgb = hexToRgb(hex)
-  let amount = rgb.reduce((a, b) => a + b, 0) < 340 ? 0.34 : 0.54
-  const thinned = () => rgb.map((v) => Math.round(v * amount + 255 * (1 - amount)))
-  let mix = thinned()
-  while (brightness(mix) < 0.48 && amount > 0.16) {
-    amount -= 0.04
-    mix = thinned()
+function groundOf(p: Proposal): React.CSSProperties {
+  let style = grounds.get(p)
+  if (!style) {
+    const poster = posterColor(p)
+    const ground = shade(poster, Math.max(0, Math.min(1, (loudness(poster) - QUIET) / (LOUD - QUIET))) * SOFTEST)
+    style = { '--ground': ground, '--on': penOn(ground) } as React.CSSProperties
+    grounds.set(p, style)
   }
-  ground = `rgb(${mix.join(', ')})`
-  grounds.set(hex, ground)
-  return ground
+  return style
 }
 /** The colour to write in on one of a kit's colours. */
-const penOn = (hex: string) => (inkOn(hex) === '#ffffff' ? '#ffffff' : 'var(--ink)')
+function penOn(hex: string): string {
+  return inkOn(hex) === '#ffffff' ? '#ffffff' : 'var(--ink)'
+}
 /** Round the wheel from red, and what has no colour at the end, from light to dark. */
 const spectrum = (p: Proposal) => {
   const { h, s, l } = hsl(tintOf(p))
@@ -254,7 +259,7 @@ const Tile = memo(function Tile({ item, number, layoutId, on, fresh, order }: { 
   const p = item.p
   const per = layoutStats(p, layoutId).perColor
   return (
-    <a className={`g-t ${on ? 'on' : ''} ${fresh ? 'fresh' : ''}`} data-id={item.id} href={`#/p/${p.id}`} style={{ '--ground': groundOf(p), '--i': order } as React.CSSProperties}>
+    <a className={`g-t ${on ? 'on' : ''} ${fresh ? 'fresh' : ''}`} data-id={item.id} href={`#/p/${p.id}`} style={{ ...groundOf(p), '--i': order } as React.CSSProperties}>
       {/* the kit's colours as one small bar, and its number */}
       <div className="g-t-head">
         <span className="g-pal">{p.colors.filter((c) => per[c.id]).map((c) => <i key={c.id} style={{ background: c.hex }} />)}</span>
@@ -662,7 +667,7 @@ export function Gallery({ proposals, loaded, jobs, reload, onJob }: { proposals:
               key={s.n}
               className={`g-sheet ${x.p ? '' : 'pending'} ${s.first ? 'first' : ''} ${onTop ? '' : 'under'}`}
               data-id={x.id}
-              style={x.p ? ({ '--ground': groundOf(x.p) } as React.CSSProperties) : undefined}
+              style={x.p ? groundOf(x.p) : undefined}
               inert={!onTop}
               onAnimationEnd={onTop ? (e) => e.target === e.currentTarget && setStack((was) => was.slice(-1)) : undefined}
             >

@@ -291,10 +291,10 @@ details[open] > summary[data-tip]::after { display: none; }
 .g-folder.round { border-top-left-radius: 16px; }
 .g-wall { flex: 1; min-height: 0; }
 .g-tiles { display: grid; grid-template-columns: repeat(var(--cols), var(--w)); grid-auto-rows: var(--h); gap: var(--gap); }
-/* A kit has one ground on this page (--ground, set inline): the card on the wall and the kit in hand are the same
-   thing at two sizes. A page comes in card by card: the one place on this screen where things arrive. Nothing rises
+/* A kit has one ground everywhere (--ground, set inline, with --on for what is written on it): its backdrop, as in
+   the editor. The card on the wall, the kit in hand and the editor's stage are the same thing at three sizes. A page comes in card by card: the one place on this screen where things arrive. Nothing rises
    under the pointer. */
-.g-t { position: relative; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid rgba(25, 20, 38, 0.06); border-radius: 12px; outline: 2px solid transparent; outline-offset: 2px; background: var(--ground); color: var(--ink); text-decoration: none; transition: outline-color 0.1s, border-color 0.1s; animation: g-enter 0.3s var(--arrive) backwards; animation-delay: calc(var(--i) * 14ms); }
+.g-t { position: relative; min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid rgba(25, 20, 38, 0.06); border-radius: 12px; outline: 2px solid transparent; outline-offset: 2px; background: var(--ground); color: var(--on, var(--ink)); text-decoration: none; transition: outline-color 0.1s, border-color 0.1s; animation: g-enter 0.3s var(--arrive) backwards; animation-delay: calc(var(--i) * 14ms); }
 @keyframes g-enter { from { opacity: 0; transform: translateX(calc(var(--dir, 0) * 10px)); } }
 .g-t:hover { border-color: rgba(25, 20, 38, 0.24); }
 .g-t.on { border-color: transparent; outline-color: var(--ink); }
@@ -330,21 +330,23 @@ details[open] > summary[data-tip]::after { display: none; }
    stays whole underneath until it is covered. Nothing ever fades out. Every part of a sheet has a room of its own, so
    only the board's room stretches with the window and nothing moves from one kit to the next. */
 .g-view { grid-column: 2; grid-row: 2; position: relative; min-width: 0; min-height: 0; margin-top: 4px; border-radius: 24px; overflow: hidden; }
-.g-sheet { --on: var(--ink); --bg: #fff; position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.2vh, 24px) clamp(26px, 3vw, 46px) clamp(16px, 2.8vh, 30px); border: 1px solid rgba(25, 20, 38, 0.06); border-radius: inherit; background: var(--ground); container-type: inline-size; will-change: opacity; animation: g-cover var(--dissolve) cubic-bezier(0.32, 0, 0.3, 1) backwards; }
+.g-sheet { --on: var(--ink); --bg: var(--ground); position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.2vh, 24px) clamp(26px, 3vw, 46px) clamp(16px, 2.8vh, 30px); border: 1px solid rgba(25, 20, 38, 0.06); border-radius: inherit; background: var(--ground); color: var(--on); container-type: inline-size; will-change: opacity; animation: g-cover var(--dissolve) cubic-bezier(0.32, 0, 0.3, 1) backwards; }
 @keyframes g-cover { from { opacity: 0; } }
 .g-sheet.first { animation: none; }
 .g-sheet.pending { --ground: #f1f3f6; }
+/* on a kit's ground every control is drawn in what is written on it, so it reads on a pale kit and on a dark one */
+.app.white .g-sheet .circle.dashed { border-color: color-mix(in srgb, var(--on) 34%, transparent); }
 .g-topline { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .g-spec { font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .g-spec > span { opacity: 0.5; }
-.g-sheet .circle.dashed:hover:not(:disabled) { background: rgba(255, 255, 255, 0.52); }
-.g-sheet .circle.solid { background: var(--ink); color: #fff; }
-.g-sheet .confirm { height: 34px; min-width: 34px; padding: 0 8px; border-color: rgba(25, 20, 38, 0.28); font-size: 12.5px; }
-.g-sheet .confirm:hover { border-color: var(--ink); background: rgba(255, 255, 255, 0.5); }
+.app.white .g-sheet .circle.dashed:hover:not(:disabled) { border-color: var(--on); background: color-mix(in srgb, var(--on) 10%, transparent); }
+.app.white .g-sheet .circle.solid, .app.white .g-sheet .circle.solid:hover:not(:disabled) { background: var(--on); color: var(--ground); }
+.g-sheet .confirm { height: 34px; min-width: 34px; padding: 0 8px; border-color: color-mix(in srgb, var(--on) 34%, transparent); font-size: 12.5px; }
+.g-sheet .confirm:hover { border-color: var(--on); background: color-mix(in srgb, var(--on) 10%, transparent); }
 /* the one press on this page that is red: it deletes */
 .g-sheet .confirm.armed { padding: 0 13px 0 10px; border-color: var(--alarm); background: var(--alarm); color: #fff; }
-.g-edit { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; text-decoration: none; transition: background-color 0.13s; }
-.g-edit:hover { background: #2d2345; }
+.g-edit { display: inline-flex; align-items: center; height: 34px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--on); color: var(--ground); font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; text-decoration: none; transition: background-color 0.13s; }
+.g-edit:hover { background: color-mix(in srgb, var(--on) 86%, var(--ground)); }
 /* The name, set as the editor sets it, bold and tight, at a size that heads the sheet without shouting over the logo.
    It keeps one line and one room: a name too long for the line is set smaller (useFit). */
 .g-title { flex: none; height: clamp(38px, 5.6vh, 58px); margin: clamp(6px, 1.2vh, 14px) 0 clamp(4px, 0.9vh, 12px) -0.05em; overflow: hidden; font-size: clamp(34px, 5vh, 52px); font-weight: 700; letter-spacing: -0.055em; line-height: clamp(38px, 5.6vh, 58px); white-space: nowrap; }
@@ -357,13 +359,13 @@ details[open] > summary[data-tip]::after { display: none; }
 /* The concept in full, in two columns under the board. Its room is the same for every kit, so nothing around it moves:
    a long one is set a little smaller instead (useFit). */
 .g-copy { flex: none; height: clamp(96px, 13.4vh, 142px); margin: clamp(2px, 0.8vh, 10px) 0 clamp(8px, 2vh, 24px); }
-.g-concept { height: 100%; margin: 0; overflow: hidden; columns: 2; column-gap: clamp(22px, 3vw, 40px); column-fill: balance; font-size: clamp(13px, 1.55vh, 15px); font-weight: 500; line-height: 1.42; text-wrap: pretty; color: color-mix(in srgb, var(--ink) 74%, transparent); }
+.g-concept { height: 100%; margin: 0; overflow: hidden; columns: 2; column-gap: clamp(22px, 3vw, 40px); column-fill: balance; font-size: clamp(13px, 1.55vh, 15px); font-weight: 500; line-height: 1.42; text-wrap: pretty; color: color-mix(in srgb, var(--on) 84%, transparent); }
 .g-legend { flex: none; display: flex; align-items: baseline; gap: 10px; margin-bottom: clamp(8px, 1.3vh, 13px); }
 .g-legend h3 { display: block; margin: 0; }
-.g-legend > span { font-size: 16px; font-weight: 700; letter-spacing: -0.04em; color: color-mix(in srgb, var(--ink) 44%, transparent); }
-.g-legend > .g-hint { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--ink) 50%, transparent); white-space: nowrap; }
+.g-legend > span { font-size: 16px; font-weight: 700; letter-spacing: -0.04em; color: color-mix(in srgb, var(--on) 56%, transparent); }
+.g-legend > .g-hint { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--on) 62%, transparent); white-space: nowrap; }
 /* the palette is one bar: the colours touch, and every name is whole */
-.g-samples { flex: none; display: flex; align-items: stretch; height: clamp(62px, 8vh, 78px); border: 1px solid rgba(25, 20, 38, 0.1); border-radius: 14px; overflow: hidden; }
+.g-samples { flex: none; display: flex; align-items: stretch; height: clamp(62px, 8vh, 78px); border: 1px solid color-mix(in srgb, var(--on) 26%, transparent); border-radius: 14px; overflow: hidden; }
 .g-samples button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 10px 12px 9px; border: 0; text-align: left; }
 .g-samples strong { font-size: 14px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.12; overflow-wrap: break-word; text-wrap: balance; }
 .g-samples span { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.78; }
@@ -379,12 +381,12 @@ details[open] > summary[data-tip]::after { display: none; }
 .g-foot .layouts-wrap { flex: 1 1 0; min-width: 0; }
 .g-foot .layouts { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: clamp(7px, 1.3vh, 13px); min-height: 68px; }
 .g-foot .families { margin-left: -8px; }
-.g-foot .family { gap: 5px; height: 34px; padding: 0 8px 2px; border-radius: 7px; font-size: 12px; color: color-mix(in srgb, var(--ink) 42%, transparent); }
-.g-foot .family:hover { color: color-mix(in srgb, var(--ink) 70%, transparent); }
-.g-foot .family.on { color: var(--ink); }
-.g-foot .seg { padding: 2.5px; background: rgba(255, 255, 255, 0.46); }
-.g-foot .seg button { height: 22px; padding: 0 10px; font-size: 12px; color: color-mix(in srgb, var(--ink) 62%, transparent); opacity: 1; }
-.g-foot .seg button.on { background: var(--ink); color: #fff; }
+.g-foot .family { gap: 5px; height: 34px; padding: 0 8px 2px; border-radius: 7px; font-size: 12px; color: color-mix(in srgb, var(--on) 52%, transparent); }
+.g-foot .family:hover { color: color-mix(in srgb, var(--on) 76%, transparent); }
+.g-foot .family.on { color: var(--on); }
+.g-foot .seg { padding: 2.5px; background: color-mix(in srgb, var(--on) 13%, transparent); }
+.g-foot .seg button { height: 22px; padding: 0 10px; font-size: 12px; color: color-mix(in srgb, var(--on) 72%, transparent); opacity: 1; }
+.g-foot .seg button.on { background: var(--on); color: var(--ground); }
 .g-tally { display: inline-flex; align-items: center; gap: 0.5ch; height: 34px; margin: 0 4px 0 12px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .g-tally span { opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) { .g-sheet, .g-t, .g-make { animation: none; } .g-find, .g-top > div:first-child { transition: none; } }
