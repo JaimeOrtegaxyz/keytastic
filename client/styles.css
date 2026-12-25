@@ -443,6 +443,9 @@ details[open] > summary[data-tip]::after { display: none; }
 .view-3d :is(.stage-top, .stage-bottom) :is(a, button, input, summary, .light, .menu > div) { pointer-events: auto; }
 .board3d { position: relative; width: 100%; height: 100%; margin: 0; }
 .board3d canvas { display: block; cursor: grab; }
+/* the layout that was on show, held over the view while the next one comes in under it: quick, and never to empty */
+.board3d canvas.board3d-held { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 0.18s cubic-bezier(0.32, 0, 0.3, 1); }
+.board3d canvas.board3d-held.out { opacity: 0; }
 .board3d canvas:active { cursor: grabbing; }
 /* contact sheet: every layout at one scale (--w is a layout's width against a TKL's), in as few columns
    as lets all of them fit the room without scrolling: the wider and shorter the room, the more columns */

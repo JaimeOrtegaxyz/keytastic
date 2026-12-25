@@ -1184,6 +1184,34 @@ const UP = new THREE.Vector3(0, 1, 0)
 const STOOD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
 const LAID = STOOD.clone().invert()
 
+/**
+ * Holds the picture as it is now over the view, so that what is drawn next can come in under it: the held picture then
+ * fades away and the two are seen through each other on the way. Nothing fades to empty. If one is still fading, what
+ * is left of it is kept in the new one.
+ */
+function hold(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
+  const el = canvas.parentElement
+  if (!el || !canvas.width || !canvas.height) return null
+  const held = document.createElement('canvas')
+  held.className = 'board3d-held'
+  held.width = canvas.width
+  held.height = canvas.height
+  const g = held.getContext('2d')
+  if (!g) return null
+  g.drawImage(canvas, 0, 0)
+  for (const old of el.querySelectorAll<HTMLCanvasElement>('.board3d-held')) {
+    g.globalAlpha = +getComputedStyle(old).opacity
+    g.drawImage(old, 0, 0, held.width, held.height)
+    old.remove()
+  }
+  el.appendChild(held)
+  void getComputedStyle(held).opacity // it starts whole
+  const done = () => held.remove()
+  held.addEventListener('transitionend', done)
+  setTimeout(done, 700) // in case the fade never runs, as in a window that is not being shown
+  return held
+}
+
 /** What a board was last framed by: its middle, its size, and how far away the whole of it fits the picture. */
 type Fit = { target: THREE.Vector3; dist: number; side: boolean; W: number; D: number }
 
@@ -1259,6 +1287,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       live = false
     }
   }, [needsParts])
+  const built = useRef<string | null>(null) // the layout of the board on show
   const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; side: boolean; hung: boolean; framed?: string; fit?: Fit; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
@@ -1536,6 +1565,9 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
   useEffect(() => {
     const c = ctx.current
     if (!c) return
+    // another layout does not replace the one on show at a stroke: the one that was there dissolves into it
+    const held = c.board && built.current && built.current !== layoutId && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? hold(c.renderer.domElement) : null
+    built.current = layoutId
     if (c.board) {
       c.scene.remove(c.board)
       disposeBoard(c.board)
@@ -1554,6 +1586,8 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     c.contact.position.x = W / 2
     c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
     c.invalidate()
+    // the fade starts once the new board has been drawn under it
+    if (held) requestAnimationFrame(() => held.classList.add('out'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, layoutId, legends, fonts, fitted])
 
