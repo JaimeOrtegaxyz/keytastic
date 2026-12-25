@@ -8,11 +8,13 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { KEYS } from '../shared/keys.ts'
 import polygonClipping from 'polygon-clipping'
 import { CASE_MARGIN, LAYOUT_BY_ID, rotatePoint, type PlacedKey, type Layout } from '../shared/layouts.ts'
+import { PLATE_EDGE, area, insetOutline, tidy } from '../shared/outline.ts'
 import { colorOf, type KitState } from '../shared/model.ts'
 import { HOMING, shade } from '../shared/svg.ts'
 import { legendLines, type LegendStyle } from '../shared/legends.ts'
 import { legendFontsReady } from './fonts.ts'
 import { SURFACE, surfaceUrl, type SurfaceId } from './surfaces.ts'
+import { Fitted, loadParts, partSet, type Finish } from './parts.ts'
 
 // Scene units: 1 = 1u (19.05 mm). Cherry-like sculpt: top rows lean toward the typist, bottom rows away.
 const HEIGHT = { 1: 0.5, 2: 0.42, 3: 0.39, 4: 0.45 } as const
@@ -31,6 +33,18 @@ const CASE_FRONT = 0.8 // case thickness at its front edge
 const WELL = 0.06 // clearance between the keys and the well walls
 const PLATE_TOP = CAP_Y - 0.015
 const BEV = 0.05 // the bevel along the deck's edge
+// A split board has no case around it. As its makers build it (the crkbd, Lily58 and Sofle build guides), it is a flat
+// stack: a switch plate and a bottom plate held apart by M2 spacers of 7 to 7.5 mm, with the circuit board between
+// them and nothing tilting it. Heights are local to the board, in key units. The 5 mm from the board up to the plate's
+// top is the MX switch's own; how much housing shows under a cap (5.3 mm) and the bottom plate's 1.6 mm are estimates.
+const MM = 1 / 19.05
+const STACK = (() => {
+  const plateTop = CAP_Y - 5.3 * MM
+  const plateBottom = plateTop - 1.5 * MM
+  const pcbTop = plateTop - 5 * MM
+  const bottomTop = plateBottom - 7.5 * MM
+  return { plateTop, plateBottom, pcbTop, pcbBottom: pcbTop - 1.6 * MM, bottomTop, bottom: bottomTop - 1.6 * MM }
+})()
 const FLOOR_R = 300 // the floor is a disc this wide around the origin; fog hides its edge
 const CASE_R = 0.32 // corner radius of the case, seen from above
 // The USB-C port: a pill-shaped cutout in the back wall with the connector's metal shell set back inside it.
@@ -501,38 +515,94 @@ function buildBoard(area: AreaLighting, kit: KitState, layoutId: string, legends
     }
     group.add(holder)
   }
-  // case: a wedge-shaped body that sits flat on the floor, with the keys in a well on its tilted top
   const W = layout.width, D = layout.height
-  const py = FLOOR_Y - (CASE_TOP - CASE_FRONT) * Math.cos(TYPING_ANGLE) + (D + CASE_M) * Math.sin(TYPING_ANGLE)
-  // local height at which the tilted body meets the level floor
-  const bottomAt = (z: number) => (FLOOR_Y + 0.003 - py + z * Math.sin(TYPING_ANGLE)) / Math.cos(TYPING_ANGLE)
+  const split = layout.cases
   const caseMat = new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0.45 })
-  for (const g of caseGeometries(W, D, bottomAt, layout.keys, layout.cases)) {
-    const mesh = new THREE.Mesh(g, caseMat)
-    mesh.castShadow = true
+  const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75 })
+  // a split's plates are cut from circuit-board sheet or acrylic, not machined from metal: in the kit's colour, but
+  // matt and with nothing of a mirror about them, so they take light and shadow the way the caps do
+  const sheetMat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 })
+  const solid = (g: THREE.BufferGeometry, m: THREE.Material, casts = true) => {
+    const mesh = new THREE.Mesh(g, m)
+    mesh.castShadow = casts
     mesh.receiveShadow = true
     group.add(mesh)
   }
-  for (const g of baseGeometries(W, D, bottomAt, layout.cases)) {
-    const base = new THREE.Mesh(g, caseMat)
-    base.receiveShadow = true
-    group.add(base)
-  }
-  if (!layout.cases) group.add(...portParts(W))
-  // plate: closes the well just under the caps, so nothing shows through between or beneath them
-  const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.75 })
-  const plates = layout.cases
-    ? layout.cases.map((c) => new THREE.ShapeGeometry(flat(insetOutline(c, 0.08))).rotateX(-Math.PI / 2).translate(0, PLATE_TOP, 0))
-    : [new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02).translate(W / 2, PLATE_TOP - 0.1, D / 2)]
-  for (const g of plates) {
-    const plate = new THREE.Mesh(g, plateMat)
-    plate.receiveShadow = true
-    group.add(plate)
+  // a split lies flat on its bottom plate; any other board is a wedge that sits on the floor with its top tilted
+  const tilt = split ? 0 : TYPING_ANGLE
+  const py = split ? FLOOR_Y + 0.003 - STACK.bottom : FLOOR_Y - (CASE_TOP - CASE_FRONT) * Math.cos(TYPING_ANGLE) + (D + CASE_M) * Math.sin(TYPING_ANGLE)
+  // local height at which the tilted body meets the level floor
+  const bottomAt = (z: number) => (FLOOR_Y + 0.003 - py + z * Math.sin(TYPING_ANGLE)) / Math.cos(TYPING_ANGLE)
+  const knobFrom = split ? STACK.pcbTop + 13.5 * MM : CASE_TOP // a knob sits on its encoder's shaft, or on the deck
+  if (split) {
+    const parts = layout.parts!
+    // the two plates in the board's colour, the circuit board dark between them, and the switches the caps stand on
+    split.forEach((_, i) => {
+      const edge = parts.unders[i]
+      solid(slab(edge, STACK.bottom, STACK.bottomTop), sheetMat)
+      solid(slab(edge, STACK.pcbBottom, STACK.pcbTop), plateMat)
+      solid(slab(parts.plates[i], STACK.plateBottom, STACK.plateTop), sheetMat)
+    })
+    // what sits on the boards: the makers' own models of each part, where their files put it
+    const real = partSet()
+    if (real) {
+      const on = new Fitted(), T = STACK.pcbTop
+      for (const k of layout.keys) {
+        const [cx, cz] = rotatePoint(k.x + k.w / 2, k.y + k.h / 2, k.r, k.rx, k.ry)
+        on.add(real.switch, cx, T, cz, k.r)
+      }
+      for (const k of layout.knobs ?? []) on.add(real.encoder, k.x, T, k.y)
+      // a controller is soldered with its parts facing the board, on headers 2.5 mm tall
+      for (const c of parts.controllers) on.add(real.promicro, c.x, T + 2.5 * MM, c.y, 0, true)
+      const sockets: number[] = []
+      for (const d of parts.screens) {
+        // over a controller the display stands in a socket, which lifts it clear
+        const lift = d.low ? 0 : 3.5
+        on.add(real.oled, d.x, T + lift * MM, d.y)
+        if (lift) prism(sockets, d.x, d.y, 0, [[T, 5.1 * MM, 1.25 * MM], [T + lift * MM, 5.1 * MM, 1.25 * MM]], true)
+      }
+      parts.jacks.forEach((j, i) => {
+        // the model's body runs back from its mouth. It sits where the circuit board really ends: its sleeve stands
+        // out past the edge, its body and its pins do not
+        const turn = (-Math.atan2(-j.dx, -j.dy) * 180) / Math.PI
+        const inside: Pt = [j.x + j.dx * 0.5, j.y + j.dy * 0.5]
+        const out = reach(parts.unders[i % parts.unders.length], inside, -j.dx, -j.dy)
+        const back = Number.isFinite(out) ? 0.5 - out + 4.5 * MM : 4.5 * MM
+        on.add(real.trrs, j.x + j.dx * back, j.under ? STACK.pcbBottom : T, j.y + j.dy * back, turn, j.under)
+      })
+      for (const [x, z] of parts.plugs) on.add(real.usbc, x, STACK.pcbBottom, z + 2.9 * MM, 0, true)
+      for (const [x, z] of parts.resets) on.add(real.reset, x, T, z, 90)
+      // the screws that hold the plates to their spacers, from above and from below
+      for (const [x, z] of parts.posts) {
+        on.add(real.screw, x, STACK.plateTop, z)
+        on.add(real.screw, x, STACK.bottom, z, 0, true)
+      }
+      const finishes: Record<Finish, THREE.MeshStandardMaterial> = {
+        plastic: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }),
+        metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.9 }),
+        glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1 }),
+      }
+      for (const finish of Object.keys(finishes) as Finish[]) {
+        const g = on.geometry(finish)
+        if (g) solid(g, finishes[finish])
+      }
+      if (sockets.length) solid(loose(sockets), new THREE.MeshStandardMaterial({ color: '#17181b', roughness: 0.7 }))
+    }
+    // what holds the plates apart: a brass spacer at each hole
+    const brass = new THREE.MeshStandardMaterial({ color: '#b3925a', roughness: 0.38, metalness: 1 })
+    for (const [x, z] of parts.posts) solid(new THREE.CylinderGeometry(1.6 * MM, 1.6 * MM, STACK.plateBottom - STACK.bottomTop, 20).translate(x, (STACK.plateBottom + STACK.bottomTop) / 2, z), brass)
+  } else {
+    // case: a wedge-shaped body, with the keys in a well on its tilted top
+    for (const g of caseGeometries(W, D, bottomAt, layout.keys)) solid(g, caseMat)
+    for (const g of baseGeometries(W, D, bottomAt)) solid(g, caseMat, false)
+    group.add(...portParts(W))
+    // plate: closes the well just under the caps, so nothing shows through between or beneath them
+    solid(new THREE.BoxGeometry(W + 2 * WELL + 0.02, 0.2, D + 2 * WELL + 0.02).translate(W / 2, PLATE_TOP - 0.1, D / 2), plateMat, false)
   }
   // rotary knobs, in the case's own metal
   for (const k of layout.knobs ?? []) {
     const knob = new THREE.Mesh(new THREE.CylinderGeometry(k.r * 0.95, k.r, 0.5, 48), caseMat)
-    knob.position.set(k.x, CASE_TOP + 0.25, k.y)
+    knob.position.set(k.x, knobFrom + 0.25, k.y)
     knob.castShadow = knob.receiveShadow = true
     group.add(knob)
   }
@@ -540,16 +610,17 @@ function buildBoard(area: AreaLighting, kit: KitState, layoutId: string, legends
   // the light, so without it the caster next to the floor is the outer wall itself, and the shadow test fails in a
   // thin line where the two meet. The core's faces sit well inside, which leaves no such line.
   const coreIn = 0.12, coreDepth = 2.5
-  const cores = layout.cases
-    ? layout.cases.map((c) => new THREE.ExtrudeGeometry(flat(insetOutline(c, coreIn)), { depth: coreDepth, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -coreDepth, 0))
+  const cores: THREE.BufferGeometry[] = split
+    ? split.map((c) => new THREE.ExtrudeGeometry(flat(insetOutline(c, PLATE_EDGE + coreIn)), { depth: coreDepth, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, STACK.bottomTop - coreDepth, 0))
     : [new THREE.BoxGeometry(W + 2 * (CASE_M - coreIn), coreDepth, D + 2 * (CASE_M - coreIn)).translate(W / 2, -coreDepth / 2, D / 2)]
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
+  if (split) cores.push(underCaps(layout.keys))
   for (const g of cores) {
     const core = new THREE.Mesh(g, unseen)
     core.castShadow = true
     group.add(core)
   }
-  group.rotation.x = TYPING_ANGLE
+  group.rotation.x = tilt
   group.position.y = py
   group.userData.size = [W, D]
   const recolour = (k: KitState) => {
@@ -562,6 +633,7 @@ function buildBoard(area: AreaLighting, kit: KitState, layoutId: string, legends
     for (const [id, m] of printed) m.color.set(ink.get(id) ?? '#ffffff')
     const body = k.caseColor || '#d9d5cc'
     caseMat.color.set(body)
+    sheetMat.color.set(body)
     plateMat.color.set(shade(body, -0.86))
   }
   recolour(kit)
@@ -572,25 +644,80 @@ function buildBoard(area: AreaLighting, kit: KitState, layoutId: string, legends
 
 type Pt = [number, number]
 
+/** How far it is from a point to an outline, going the way of (dx, dz). */
+function reach(outline: Pt[], [x, z]: Pt, dx: number, dz: number): number {
+  let near = Infinity
+  outline.forEach(([ax, az], i) => {
+    const [bx, bz] = outline[(i + 1) % outline.length]
+    const ex = bx - ax, ez = bz - az, cross = dx * ez - dz * ex
+    if (Math.abs(cross) < 1e-9) return
+    const t = ((ax - x) * ez - (az - z) * ex) / cross, u = ((ax - x) * dz - (az - z) * dx) / cross
+    if (t > 0 && u >= 0 && u <= 1) near = Math.min(near, t)
+  })
+  return near
+}
+
 /** An outline laid on the deck as a shape: shape y is -z, so it faces up once turned flat. */
 const flat = (r: Pt[]) => new THREE.Shape(r.map(([x, z]) => new THREE.Vector2(x, -z)))
 
-/** An outline (positive area) moved inward by `d`, point for point. `d` stays under the radius of its corners. */
-export function insetOutline(r: Pt[], d: number): Pt[] {
-  if (!d) return r
-  return r.map(([x, z], i) => {
-    const [ax, az] = r[(i + r.length - 1) % r.length], [bx, bz] = r[(i + 1) % r.length]
-    const l1 = Math.hypot(x - ax, z - az), l2 = Math.hypot(bx - x, bz - z)
-    const n1: Pt = [-(z - az) / l1, (x - ax) / l1], n2: Pt = [-(bz - z) / l2, (bx - x) / l2]
-    const k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1])
-    return [x + k * (n1[0] + n2[0]), z + k * (n1[1] + n2[1])]
-  })
+/**
+ * A flat sheet with the given outline, from height y0 up to y1. Its edges are left square, as a cut sheet's are: the
+ * makers' outlines turn their corners in steps far smaller than any easing, which folds an eased edge into spikes.
+ */
+function slab(outline: Pt[], y0: number, y1: number): THREE.BufferGeometry {
+  return new THREE.ExtrudeGeometry(flat(outline), { depth: y1 - y0, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y0, 0)
 }
 
-const inside = ([x, z]: Pt, r: Pt[]) => {
-  let c = false
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c
-  return c
+/**
+ * Adds an upright block to `pos` as loose triangles: rings of [height, half width, half depth] around (cx, cz), turned
+ * like the key that stands there, joined ring to ring. A side looks away from the block's centre; a step between two
+ * rings at one height looks up where the block narrows and down where it widens. `ends` closes its bottom and top.
+ */
+function prism(pos: number[], cx: number, cz: number, turn: number, rings: [number, number, number][], ends = false) {
+  const at = ([, hw, hd]: [number, number, number]) => ([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]] as Pt[]).map(([dx, dz]) => rotatePoint(cx + dx, cz + dz, turn, cx, cz))
+  const face = (quad: number[][], want: number[]) => {
+    const u = quad[1].map((v, n) => v - quad[0][n]), w = quad[3].map((v, n) => v - quad[0][n])
+    const normal = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+    const [a, b, c, d] = normal[0] * want[0] + normal[1] * want[1] + normal[2] * want[2] > 0 ? quad : [quad[3], quad[2], quad[1], quad[0]]
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d)
+  }
+  for (let r = 0; r < rings.length - 1; r++) {
+    const lo = at(rings[r]), hi = at(rings[r + 1]), y0 = rings[r][0], y1 = rings[r + 1][0]
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4
+      const quad = [[lo[i][0], y0, lo[i][1]], [hi[i][0], y1, hi[i][1]], [hi[j][0], y1, hi[j][1]], [lo[j][0], y0, lo[j][1]]]
+      face(quad, y0 === y1 ? [0, rings[r + 1][1] < rings[r][1] ? 1 : -1, 0] : [(quad[0][0] + quad[3][0]) / 2 - cx, 0, (quad[0][2] + quad[3][2]) / 2 - cz])
+    }
+  }
+  if (ends)
+    for (const [ring, up] of [[rings[0], -1], [rings[rings.length - 1], 1]] as const) face(at(ring).map(([x, z]) => [x, ring[0], z]), [0, up, 0])
+}
+
+const loose = (pos: number[]) => {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+/**
+ * What stops the light under the caps of a board with no well: under each one a closed shape that only casts, widening
+ * out just above its switch's lip to the cap's own footprint and up into the cap. Without it the light slips under
+ * the caps: it lights patches of plate between the switches and lands beyond the caps as bands of shadow with
+ * nothing above them. Its foot is inside the switch's lip and nothing of it touches the plate: where a caster meets
+ * the surface it shades, the shadow test leaves a hairline, and here that line falls inside the switch.
+ */
+function underCaps(keys: PlacedKey[]): THREE.BufferGeometry {
+  const pos: number[] = []
+  for (const k of keys) {
+    const [cx, cz] = rotatePoint(k.x + k.w / 2, k.y + k.h / 2, k.r, k.rx, k.ry)
+    // a hair wider than the cap and a little way up into it. A cap is an open shell, and only its walls that face
+    // away from the light cast: drawn any narrower, this leaves a lit sliver between its own shadow and theirs
+    const hw = (k.w - GAP) / 2 + 0.01, hd = (k.h - GAP) / 2 + 0.01
+    const stem = STACK.plateTop + 0.5 * MM, over = STACK.plateTop + 1.3 * MM // the lip is 1 mm thick
+    prism(pos, cx, cz, k.r, [[stem, 7.3 * MM, 7.3 * MM], [over, 7.3 * MM, 7.3 * MM], [over, hw, hd], [CAP_Y + 0.03, hw, hd]], true)
+  }
+  return loose(pos)
 }
 
 /**
@@ -612,26 +739,11 @@ export function wellOutlines(keys: PlacedKey[]): Pt[][][] {
     .map(([outer, ...islands]) => [outer, ...islands.filter((r) => Math.abs(area(r)) > 0.2)])
 }
 
-/** Drop repeated points and points lying on a straight run: merging rotated blocks leaves both behind. */
-function tidy(r: Pt[]): Pt[] {
-  const pts = r.filter(([x, z], i) => Math.hypot(x - r[(i + 1) % r.length][0], z - r[(i + 1) % r.length][1]) > 1e-6)
-  return pts.filter(([x, z], i) => {
-    const [ax, az] = pts[(i + pts.length - 1) % pts.length], [bx, bz] = pts[(i + 1) % pts.length]
-    return Math.abs((x - ax) * (bz - z) - (z - az) * (bx - x)) > 1e-7
-  })
-}
-
-function area(r: Pt[]): number {
-  return r.reduce((s, [x, z], i) => s + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * z, 0) / 2
-}
-
 /** Outer shell, the wells' inner walls, top deck (with a well cut out around each block of keys), and the back wall's flat with the port's cutout and its walls. Local to the board group. */
 export { fitShadow }
 
-export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[], cases?: Pt[][]): THREE.BufferGeometry[] {
+export function caseGeometries(W: number, D: number, bottomAt: (z: number) => number, keys: PlacedKey[]): THREE.BufferGeometry[] {
   const all = wellOutlines(keys)
-  // a split: one body per half, each with the wells that lie in it
-  if (cases) return cases.flatMap((c) => bodyGeometries((inset) => insetOutline(c, inset), all.filter((w) => inside(w[0][0], c)), bottomAt))
   const N = 8
   const outline = (inset: number) => ring(W + 2 * CASE_M - 2 * inset, D + 2 * CASE_M - 2 * inset, CASE_R - inset, N, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)
   const [shell, walls, deck] = bodyGeometries(outline, all, bottomAt)
@@ -653,9 +765,9 @@ export function caseGeometries(W: number, D: number, bottomAt: (z: number) => nu
 }
 
 /** The underside of each body: flat, where it would meet a floor, facing down. Seen once the board is turned over. */
-function baseGeometries(W: number, D: number, bottomAt: (z: number) => number, cases?: Pt[][]): THREE.BufferGeometry[] {
+function baseGeometries(W: number, D: number, bottomAt: (z: number) => number): THREE.BufferGeometry[] {
   const edge = 0.035 // the shell's lowest ring
-  const outlines = cases ? cases.map((c) => insetOutline(c, edge)) : [ring(W + 2 * CASE_M - 2 * edge, D + 2 * CASE_M - 2 * edge, CASE_R - edge, 8, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)]
+  const outlines = [ring(W + 2 * CASE_M - 2 * edge, D + 2 * CASE_M - 2 * edge, CASE_R - edge, 8, 0).map(([x, z]) => [x + W / 2, z + D / 2] as Pt)]
   return outlines.map((pts) => {
     const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z))))
     g.rotateX(Math.PI / 2) // drawn in x and z facing the viewer; laid flat it faces down
@@ -1120,6 +1232,16 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       live = false
     }
   }, [legends, kit.legendStyle])
+  // the models of a split's parts are fetched once, the first time a split is shown
+  const [fitted, setFitted] = useState(() => !!partSet())
+  const needsParts = !!(LAYOUT_BY_ID[layoutId] ?? LAYOUT_BY_ID.tkl).cases
+  useEffect(() => {
+    let live = true
+    if (needsParts && !partSet()) loadParts().then(() => live && setFitted(true), (e) => console.warn(e))
+    return () => {
+      live = false
+    }
+  }, [needsParts])
   const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; side: boolean; hung: boolean; framed?: string; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
@@ -1410,13 +1532,13 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
     aim(c)
     ;(c.contact.material as THREE.MeshBasicMaterial).map = contactOf(layoutId)
     // the body's footprint on the floor, with room for the falloff (CONTACT_PAD of the texture on every side)
-    const fw = W + 2 * CASE_M, fd = (D + 2 * CASE_M) * Math.cos(TYPING_ANGLE)
+    const fw = W + 2 * CASE_M, fd = (D + 2 * CASE_M) * Math.cos(c.board.rotation.x)
     c.contact.scale.set(fw / (1 - 2 * CONTACT_PAD), fd / (1 - 2 * CONTACT_PAD), 1)
     c.contact.position.x = W / 2
     c.contact.position.z = new THREE.Box3().setFromObject(c.board).getCenter(new THREE.Vector3()).z
     c.invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, layoutId, legends, fonts])
+  }, [sig, layoutId, legends, fonts, fitted])
 
   useEffect(() => {
     const c = ctx.current

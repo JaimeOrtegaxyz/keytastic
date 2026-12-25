@@ -1,5 +1,6 @@
 import { KEYS } from './keys.ts'
 import { HALVES, type Pt } from './splits.ts'
+import { plateOutline } from './outline.ts'
 
 // A layout is rows of keycap ids and gaps. Sizes come from the keycap, never the layout.
 type Item = string | number // key id, or a horizontal gap in units
@@ -30,6 +31,17 @@ export type Layout = {
   // A board whose case is not one rectangle around its keys: the outline of each of its bodies, with positive area. The
   // layout's size is then theirs, less the margin a plain case leaves around the keys (CASE_MARGIN)
   cases?: Pt[][]
+  // What a board without a case is made of, in the layout's own frame: see shared/splits.ts
+  parts?: {
+    plates: Pt[][] // the switch plate of each body
+    unders: Pt[][] // under it, the outline that its circuit board and its bottom plate share
+    posts: Pt[]
+    controllers: { x: number; y: number; down: boolean }[]
+    screens: { x: number; y: number; low: boolean }[] // low: it stands on the board itself, with no controller under it
+    jacks: { x: number; y: number; dx: number; dy: number; under: boolean }[]
+    plugs: Pt[]
+    resets: Pt[]
+  }
   knobs?: { x: number; y: number; r: number }[]
 }
 /** How far a plain case reaches past its keys, in key units. */
@@ -438,12 +450,25 @@ function compileSplit(spec: Extract<Spec, { split: Split }>): Layout {
     mirror[right[i]] = left[i]
   })
   const body = half.outline.map(([x, y]) => [x - M, y - M] as Pt)
+  // a place on the left half, and the same place on the right one
+  const both = (pts: Pt[]) => [...pts.map(([x, y]) => [x - M, y - M] as Pt), ...pts.map(([x, y]) => [wide - x - M, y - M] as Pt)]
   const twin = half.outline.map(([x, y]) => [wide - x - M, y - M] as Pt).reverse()
+  const plates = [half.plate.map(([x, y]) => [x - M, y - M] as Pt), half.plate.map(([x, y]) => [wide - x - M, y - M] as Pt).reverse()]
   return {
     id: spec.id, name: spec.name, short: spec.short, group: spec.group, keys, mirror,
     width: wide - 2 * M,
     height: tall - 2 * M,
     cases: [body, twin],
+    parts: {
+      plates,
+      unders: [body, twin].map((c, i) => plateOutline(c, plates[i])),
+      posts: both(half.posts),
+      controllers: both(half.controller ? [half.controller.at] : []).map(([x, y]) => ({ x, y, down: half.controller!.down })),
+      screens: both(half.screen ? [half.screen] : []).map(([x, y]) => ({ x, y, low: !half.controller })),
+      jacks: half.jack ? both([half.jack.at]).map(([x, y], i) => ({ x, y, dx: i ? -half.jack!.run[0] : half.jack!.run[0], dy: half.jack!.run[1], under: half.jack!.under })) : [],
+      plugs: both(half.plug ? [half.plug] : []),
+      resets: both(half.reset ? [half.reset] : []),
+    },
     knobs: half.knob && [half.knob[0], wide - half.knob[0]].map((x) => ({ x: x - M, y: half.knob![1] - M, r: 0.36 })),
   }
 }

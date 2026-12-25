@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { caseGeometries, insetOutline, wellOutlines } from '../client/Board3D.tsx'
-import { LAYOUTS } from '../shared/layouts.ts'
+import { caseGeometries, wellOutlines } from '../client/Board3D.tsx'
+import { LAYOUTS, rotatePoint } from '../shared/layouts.ts'
 // check the case on every layout: faces point the right way, the deck is exactly the top minus the wells,
-// and the body's bottom is level with the floor once tilted
+// and the body's bottom is level with the floor once tilted. A split has no case: its plates must not cross
+// themselves and must hold every switch
 const th = 0.11, FLOOR = -0.74, M = 0.42, BEV = 0.05
 const triArea = (g: THREE.BufferGeometry, up: boolean) => {
   const pos = g.attributes.position, idx = g.index
@@ -21,17 +22,48 @@ const triArea = (g: THREE.BufferGeometry, up: boolean) => {
   return { sum, good, faces }
 }
 const ringArea = (r: [number, number][]) => Math.abs(r.reduce((s, [x, z], i) => s + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * z, 0) / 2)
-/** A split's bodies come one after another (shell, walls, deck, shell, ...): the same three, each with both halves in it. */
-const joined = (gs: THREE.BufferGeometry[]) => [0, 1, 2].map((k) => mergeGeometries(gs.filter((_, i) => i % 3 === k).map((g) => { const x = g.index ? g.toNonIndexed() : g.clone(); if (k) return x; return g }).map((g) => { for (const a of ['uv', 'normal']) g.deleteAttribute(a); return g }), false)!)
-/** Where each shell's lowest ring is in the joined one: every shell is four rings of its outline. */
-const bottoms = (sizes: number[]) => { const out: number[] = []; let at = 0; for (const n of sizes) { for (let i = 0; i < n; i++) out.push(at + i); at += 4 * n } return out }
+const crosses = (r: [number, number][]) => {
+  const side = (a: number[], b: number[], c: number[]) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+  for (let i = 0; i < r.length; i++)
+    for (let j = i + 2; j < r.length; j++) {
+      if (i === 0 && j === r.length - 1) continue // neighbours across the seam
+      const a = r[i], b = r[(i + 1) % r.length], c = r[j], d = r[(j + 1) % r.length]
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true
+    }
+  return false
+}
+const within = (x: number, z: number, ring: [number, number][]) => {
+  let c = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j]
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c
+  }
+  return c
+}
 let bad = 0
 for (const l of LAYOUTS) {
   const W = l.width, D = l.height
   const py = FLOOR - (0.27 - 0.8) * Math.cos(th) + (D + M) * Math.sin(th)
   const bottomAt = (z: number) => (FLOOR + 0.003 - py + z * Math.sin(th)) / Math.cos(th)
+  if (l.cases) {
+    const plates = l.parts!.plates, under = l.parts!.unders
+    const lip = 7 / 19.05 // half the width of an MX switch's body: the hole it sits in must be within the plate
+    let held = 0, caps = 0
+    for (const k of l.keys) {
+      const [cx, cz] = rotatePoint(k.x + k.w / 2, k.y + k.h / 2, k.r, k.rx, k.ry)
+      const on = (hw: number, hd: number) => plates.some((p) => [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].every(([dx, dz]) => within(...rotatePoint(cx + dx, cz + dz, k.r, cx, cz), p)))
+      if (on(lip, lip)) held++
+      if (on(k.w / 2, k.h / 2)) caps++
+    }
+    const simple = [...plates, ...under].every((p) => !crosses(p) && ringArea(p) > 1)
+    const posts = l.parts!.posts.filter(([x, z]) => plates.some((p) => within(x, z, p))).length
+    const ok = simple && held === l.keys.length && posts === l.parts!.posts.length
+    if (!ok) bad++
+    console.log(ok ? 'ok ' : 'BAD', l.id.padEnd(10), 'flat stack', `plates ${simple ? 'simple' : 'CROSS'}`, `switches on a plate ${held}/${l.keys.length}`, `caps wholly over one ${caps}/${l.keys.length}`, `posts under a plate ${posts}/${l.parts!.posts.length}`)
+    continue
+  }
   const wells = wellOutlines(l.keys)
-  const [shell, walls, deck] = l.cases ? joined(caseGeometries(W, D, bottomAt, l.keys, l.cases)) : caseGeometries(W, D, bottomAt, l.keys)
+  const [shell, walls, deck] = caseGeometries(W, D, bottomAt, l.keys)
   const wellArea = wells.reduce((s, [outer, ...isl]) => s + ringArea(outer) - isl.reduce((t, r) => t + ringArea(r), 0), 0)
   // top outline: rounded rectangle, corner radius 0.32 - BEV
   const ow = W + 2 * M - 2 * BEV, od = D + 2 * M - 2 * BEV, r = 0.32 - BEV
@@ -55,10 +87,10 @@ for (const l of LAYOUTS) {
     quads++
     if (inWell(mid.x, mid.z)) inward++
   }
-  const want = (l.cases ? l.cases.reduce((s, c) => s + ringArea(insetOutline(c, BEV)), 0) : ow * od - (4 - Math.PI) * r * r) - wellArea
+  const want = ow * od - (4 - Math.PI) * r * r - wellArea
   const sp = shell.attributes.position
   let lo = Infinity, hi = -Infinity
-  for (const i of l.cases ? bottoms(l.cases.map((c) => c.length)) : Array.from({ length: sp.count / 4 }, (_, i) => i)) { const wy = py + sp.getY(i) * Math.cos(th) - sp.getZ(i) * Math.sin(th); lo = Math.min(lo, wy); hi = Math.max(hi, wy) }
+  for (const i of Array.from({ length: sp.count / 4 }, (_, i) => i)) { const wy = py + sp.getY(i) * Math.cos(th) - sp.getZ(i) * Math.sin(th); lo = Math.min(lo, wy); hi = Math.max(hi, wy) }
   const ok = Math.abs(d.sum - want) < 0.05 && d.good === d.faces && inward === quads && Math.abs(lo - FLOOR) < 0.01 && Math.abs(hi - FLOOR) < 0.01
   if (!ok) bad++
   console.log(ok ? 'ok ' : 'BAD', l.id.padEnd(10), `wells ${wells.length}`.padEnd(9), `islands ${wells.reduce((s, p) => s + p.length - 1, 0)}`, `deck ${d.sum.toFixed(2)} want ${want.toFixed(2)}`, `up ${d.good}/${d.faces}`, `walls in ${inward}/${quads}`, `bottom ${lo.toFixed(3)}..${hi.toFixed(3)}`)
