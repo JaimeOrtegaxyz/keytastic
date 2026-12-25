@@ -1184,7 +1184,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 const STOOD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
 const LAID = STOOD.clone().invert()
 
-function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; side: boolean; focus: { x: number; z: number } }, layoutId: string, side: boolean) {
+/** What a board was last framed by: its middle, its size, and how far away the whole of it fits the picture. */
+type Fit = { target: THREE.Vector3; dist: number; side: boolean; W: number; D: number }
+
+function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; controls: OrbitControls; framed?: string; fit?: Fit; side: boolean; focus: { x: number; z: number } }, layoutId: string, side: boolean) {
   const key = `${layoutId}|${side}`
   if (!c.board || c.framed === key) return
   c.framed = key
@@ -1199,16 +1202,30 @@ function frame(c: { board?: THREE.Group; camera: THREE.PerspectiveCamera; contro
   c.controls.minAzimuthAngle = side ? -Math.PI + 0.05 : -Infinity
   c.controls.maxAzimuthAngle = side ? -0.05 : Infinity
   const [W, D] = c.board.userData.size as [number, number]
+  const focus = c.focus // where the last board was in focus
   c.focus = { x: W / 2, z: D / 2 }
   const target = new THREE.Vector3(W / 2, 0.2, D / 2)
   // on its side it is the board's length that has to fit the picture's height, and it is seen nearly face on, from
   // a little to the left and above
   const dist = side ? Math.max(W * 2.5, D * 3.2) + 6 : Math.max(W * 1.55, D * 3.2) + 6
   const from = side ? new THREE.Vector3(0.25, 0.87, -0.42) : new THREE.Vector3(-0.42, 0.78, 0.82)
-  c.controls.target.copy(target)
-  c.camera.position.copy(target).add(from.normalize().multiplyScalar(dist))
   c.controls.minDistance = 4
   c.controls.maxDistance = dist * 2.2
+  const was = c.fit
+  c.fit = { target, dist, side, W, D }
+  if (was && was.side === side) {
+    // Another layout in the same pose: the view stays where it is, measured against the board. It keeps its angle;
+    // how near it is and how far it was moved off the board's middle follow the new board's size.
+    const k = dist / was.dist
+    const off = c.controls.target.clone().sub(was.target).multiplyScalar(k)
+    const arm = c.camera.position.clone().sub(c.controls.target).multiplyScalar(k)
+    c.controls.target.copy(target).add(off)
+    c.camera.position.copy(c.controls.target).add(arm)
+    c.focus = { x: (focus.x / was.W) * W, z: (focus.z / was.D) * D }
+  } else {
+    c.controls.target.copy(target)
+    c.camera.position.copy(target).add(from.normalize().multiplyScalar(dist))
+  }
   c.controls.update()
 }
 
@@ -1242,7 +1259,7 @@ export function Board3D({ kit, layoutId, legends, backdrop, light = 50, blur = 0
       live = false
     }
   }, [needsParts])
-  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; side: boolean; hung: boolean; framed?: string; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
+  const ctx = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; board?: THREE.Group; light: THREE.DirectionalLight; lamps: Lamps; ground: THREE.Mesh; contact: THREE.Mesh; sweep: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; area: AreaLighting; side: boolean; hung: boolean; framed?: string; fit?: Fit; focus: { x: number; z: number }; invalidate: () => void; rig: Rig; envs: Map<string, THREE.Texture>; tile: { id: SurfaceId; maps: THREE.Texture[] } | null } | null>(null)
 
   useEffect(() => {
     const el = host.current!
