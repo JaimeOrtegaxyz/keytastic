@@ -19,7 +19,7 @@ COLORS = ["#D61424", "#F05910", "#E2EA09", "#02A04F", "#0168D8", "#7D18A1"]
 
 
 WORD = "KEYTASTIC!"
-ARC = 125      # degrees the word spans
+ARC = 80       # degrees the word spans
 TRACKING = 4   # the approved spacing
 
 

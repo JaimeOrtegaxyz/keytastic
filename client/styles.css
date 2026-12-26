@@ -212,7 +212,7 @@ details[open] > summary[data-tip]::after { display: none; }
 .bar-start, .bar-end { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
 .bar-end { justify-self: end; }
 .wordmark { display: block; padding: 4px 16px; }
-.wordmark img { display: block; height: 44px; width: auto; }
+.wordmark img { display: block; height: 60px; width: auto; }
 .bar-item { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 99px; background: none; font-weight: 700; letter-spacing: -0.02em; color: var(--grey); text-decoration: none; white-space: nowrap; transition: background-color 0.13s, color 0.13s, border-color 0.13s; }
 .bar-item:hover { background: var(--tray); color: var(--ink); }
 .bar-item.on { color: var(--ink); }
@@ -237,7 +237,7 @@ details[open] > summary[data-tip]::after { display: none; }
    folder tabs. On the right the kit in hand: one sheet in the kit's own colour. The type is the editor's, a size down:
    bold and tight for names and labels, medium for what is read. The logo above is the only loud thing and the kits
    are the only colour. */
-.app.on-gallery { --dissolve: 170ms; display: grid; grid-template-columns: clamp(460px, 43vw, 680px) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); column-gap: 24px; height: 100dvh; min-height: 660px; padding: 0 26px 18px 28px; overflow: hidden; font-size: 13px; }
+.app.on-gallery { --dissolve: 170ms; display: grid; grid-template-columns: clamp(460px, 43vw, 680px) minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); gap: 8px 24px; height: 100dvh; min-height: 660px; padding: 0 26px 18px 28px; overflow: hidden; font-size: 13px; }
 .app.on-gallery .topbar { grid-column: 1 / -1; padding: 0 2px 0 0; }
 .thumb { width: 100%; }
 .thumb svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
